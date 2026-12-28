@@ -27,78 +27,21 @@
     return s;
   }
 
-  // In-memory cache to serve synchronous reads.
-  // Supabase GoTrueClient may call getItem synchronously during init;
-  // the cache bridges async chrome.storage.local with sync consumers.
-  var _cache = {};
-  var _loaded = false;
-
-  function loadCache() {
-    try {
-      chrome.storage.local.get(null, function(result) {
-        if (chrome.runtime.lastError) {
-          console.error('Extension storage adapter: loadCache error', chrome.runtime.lastError);
-          _loaded = true;
-          return;
-        }
-        _cache = {};
-        var keys = Object.keys(result || {});
-        for (var i = 0; i < keys.length; i++) {
-          var k = keys[i];
-          if (k.indexOf(AUTH_KEY_PREFIX) === 0) {
-            _cache[k] = result[k];
-          }
-        }
-        _loaded = true;
-      });
-    } catch (e) {
-      console.error('Extension storage adapter: failed to load cache', e);
-      _loaded = true;
-    }
-  }
-
-  loadCache();
-
+  // Supabase accepts async storage methods. Await the actual value so a
+  // cold start cannot mistake an unfinished read for a signed-out session.
   window.extensionStorageAdapter = {
-    getItem: function(key) {
+    async getItem(key) {
       var nk = normalizeKey(key);
-      if (_loaded) {
-        return _cache[nk] != null ? _cache[nk] : null;
-      }
-      // Cache not yet loaded - return null for synchronous callers
-      // but the callback-based loadCache should finish before Supabase
-      // actually needs the stored values
-      return null;
+      var items = await chrome.storage.local.get(nk);
+      return items[nk] ?? null;
     },
 
-    setItem: function(key, value) {
-      var nk = normalizeKey(key);
-      _cache[nk] = value;
-      try {
-        var obj = {};
-        obj[nk] = value;
-        chrome.storage.local.set(obj, function() {
-          if (chrome.runtime.lastError) {
-            console.error('Extension storage adapter: setItem error', chrome.runtime.lastError);
-          }
-        });
-      } catch (e) {
-        console.error('Extension storage adapter: failed to set', key, e);
-      }
+    async setItem(key, value) {
+      await chrome.storage.local.set({ [normalizeKey(key)]: value });
     },
 
-    removeItem: function(key) {
-      var nk = normalizeKey(key);
-      delete _cache[nk];
-      try {
-        chrome.storage.local.remove(nk, function() {
-          if (chrome.runtime.lastError) {
-            console.error('Extension storage adapter: removeItem error', chrome.runtime.lastError);
-          }
-        });
-      } catch (e) {
-        console.error('Extension storage adapter: failed to remove', key, e);
-      }
+    async removeItem(key) {
+      await chrome.storage.local.remove(normalizeKey(key));
     }
   };
 })();

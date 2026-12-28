@@ -17,14 +17,14 @@
   var BRIDGED_KEYS = [
     'appearance',
     'locale',
-    'sites',
-    'tags',
-    'tagOrder',
-    'siteOrder',
     'enabledEngineIds',
     'engineId',
     'engineIndex',
   ];
+
+  // Home data lives in uid-scoped snapshots. Never resurrect a previous
+  // user's sites from the legacy, unscoped mirror on a fresh tab.
+  chrome.storage.local.remove(['ls_sites', 'ls_tags', 'ls_tagOrder', 'ls_siteOrder']);
 
   // Mirror writes to chrome.storage.local
   var _origSetItem = Storage.prototype.setItem;

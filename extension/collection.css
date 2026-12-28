@@ -1,0 +1,93 @@
+#collectionMenu {
+  width: 100%;
+  background: transparent;
+  border: 0;
+  text-align: left;
+}
+#collectionMenu:is(:hover,:focus-visible) { background: var(--accent); color: var(--accent-contrast); }
+
+#collectionDialog {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  width: min(700px, calc(var(--vw-full) - 32px));
+  height: min(740px, calc(var(--vh-full) - 48px));
+  max-width: none;
+  max-height: none;
+  padding: var(--space-6);
+  border: 1px solid var(--glass-edge);
+  border-radius: var(--radius-xl);
+  color: var(--label-1);
+  background: color-mix(in srgb, var(--surface-raised) 92%, transparent);
+  backdrop-filter: blur(var(--glass-blur));
+  box-shadow: var(--glass-shadow-lifted);
+  font: var(--text-body);
+}
+#collectionDialog[open] { display: flex; flex-direction: column; gap: var(--space-3); }
+#collectionDialog::backdrop { background: var(--scrim); }
+#collectionDialog [hidden] { display: none; }
+#collectionDialog :is(header,footer,label,.collection-summary,.collection-pages,.collection-tools) {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+#collectionDialog :is(header,.collection-summary) { justify-content: space-between; }
+#collectionDialog h2 { margin: 0; font: var(--text-title2); }
+#collectionDialog button:not(.icon-btn) {
+  font: var(--text-body);
+  padding: 6px 14px;
+  height: auto;
+  min-height: var(--control-h);
+  white-space: normal;
+}
+#collectionDialog button:not(.primary-btn) {
+  border: none;
+  background: var(--fill-3);
+  color: var(--label-1);
+}
+#collectionDialog button:not(.primary-btn):hover { background: var(--fill-2); }
+#collectionDialog button:disabled { opacity: .48; cursor: default; }
+#collectionDialog #collectionDelete:not(:disabled) { color: var(--red); }
+#collectionDialog input[type="checkbox"] { width: 16px; height: 16px; accent-color: var(--accent); margin: 0; flex: none; }
+#collectionDialog .collection-tools > :is(select,input) {
+  min-width: 0;
+  flex: 1;
+  height: var(--control-md);
+  padding-inline: var(--space-3);
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--separator);
+  background: var(--surface-raised);
+}
+#collectionDialog .collection-tools > #collectionSearch { flex: 2; }
+#collectionDialog :is(input,select,button):focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+#collectionDialog .collection-summary { padding-inline: var(--space-2); font: var(--text-callout); }
+#collectionDialog label { cursor: pointer; }
+#collectionRows {
+  flex: 1;
+  min-height: 120px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border-block: 1px solid var(--separator);
+  padding-block: var(--space-1);
+}
+#collectionRows label { padding: var(--space-2); border-radius: var(--radius-xs); }
+#collectionRows label:hover { background: var(--fill-3); }
+#collectionRows label:has(:checked) { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+#collectionRows :is(span,small) { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#collectionRows span { flex: 1; }
+#collectionRows label > small { max-width: 30%; }
+#collectionRows small, #collectionMessage { color: var(--label-2); font: var(--text-footnote); }
+#collectionMessage { margin: 0; }
+#collectionDialog .collection-pages { justify-content: center; font-variant-numeric: tabular-nums; }
+#collectionDialog footer { flex-wrap: wrap; }
+#collectionUndo { margin-left: auto; }
+@media (max-width: 640px) {
+  #collectionDialog { padding: var(--space-3); width: calc(var(--vw-full) - 16px); height: calc(var(--vh-full) - 24px); }
+  #collectionDialog[open] { gap: var(--space-2); }
+  #collectionRows { min-height: 64px; }
+  #collectionDialog .collection-tools > #collectionSearch { flex-basis: 48%; }
+  #collectionDialog .collection-tools > #collectionFilter { flex-basis: 34%; }
+  #collectionDialog .collection-tools, #collectionDialog .collection-summary { flex-wrap: wrap; }
+  #collectionDialog .collection-tools > :is(select,input) { flex-basis: 100%; }
+  #collectionDialog footer button, #collectionDialog .collection-tools button { flex: 1 1 auto; }
+}

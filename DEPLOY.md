@@ -12,6 +12,8 @@
 - `supabase_migration.sql`
 - `supabase_premium_migration.sql`
 
+已有首页数据表的环境升级到第二阶段时，请继续阅读[首页增量同步升级指南](HOME_SYNC.md)，核对前置迁移和账号隔离，再启用新接口。
+
 ### 1.2 创建 Storage Bucket
 
 在 Supabase Storage 创建 bucket：

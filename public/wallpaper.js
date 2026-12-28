@@ -19,8 +19,12 @@ window.openWallpaperModal = openWallpaperModal;
 const MAX_WALLPAPER_UPLOAD_BYTES = 15 * 1024 * 1024;
 const WALLPAPER_UPLOAD_COOLDOWN_MS = 10 * 1000;
 const LAST_WALLPAPER_UPLOAD_AT_KEY = 'wallpaper_last_upload_at';
-// Cache list metadata indefinitely for instant first paint. The network
-// refresh below always replaces it, so stale data never blocks an update.
+// The picker loads catalogs on demand. Never cache private uploads in
+// a shared guest catalog.
+const CATALOG_TTL = 15 * 60 * 1000;
+let catalogRequest;
+let catalogOwner;
+let catalogLoadedAt = 0;
 const WALLPAPER_CACHE_KEY = 'wp_cache_data';
 const CATEGORIES_CACHE_KEY = 'wp_cats_cache';
 
@@ -29,7 +33,7 @@ function getCache(key) {
     const raw = localStorage.getItem(key);
     if (!raw) return null;
     const entry = JSON.parse(raw);
-    return entry.data;
+    return entry?.ts && Date.now() - entry.ts < CATALOG_TTL ? entry.data : null;
   } catch { return null; }
 }
 
@@ -40,58 +44,42 @@ function setCache(key, data) {
 }
 
 
-// Initialize wallpaper system
 async function initializeWallpaper() {
-  // ── Phase 1: Show cached data immediately (fast) ──
-  const cachedCats = getCache(CATEGORIES_CACHE_KEY);
-  const cachedWps = getCache(WALLPAPER_CACHE_KEY);
-  const hasCache = !!(cachedCats && cachedWps);
-  const isLoggedIn = !!window.authState?.isLoggedIn;
-
-  if (cachedCats) wallpaperState.categories = cachedCats;
-  if (cachedWps) wallpaperState.wallpapers = cachedWps;
-
-  // If we have cached data, apply wallpaper instantly while fresh data loads
-  if (hasCache) {
-    const savedWallpaper = localStorage.getItem('selectedWallpaper');
-    if (savedWallpaper && (isLoggedIn || wallpaperState.wallpapers.some(w => w.url === savedWallpaper))) {
-      applyWallpaper(savedWallpaper);
-    } else if (!isLoggedIn && wallpaperState.wallpapers.length > 0) {
-      const guest = wallpaperState.wallpapers.find(
-        (w) => w.category === 'daily' || w.category === '每日推荐'
-      ) || wallpaperState.wallpapers[0];
-      if (guest?.url) {
-        wallpaperState.guestDefaultWallpaper = guest.url;
-        wallpaperState.selectedWallpaper = guest.url;
-        previewWallpaper(guest.url);
-      }
-    }
+  // Account backgrounds come from the verified home snapshot.
+  if (localStorage.getItem('lastAuthUid') || window.authState?.user) return;
+  const cached = getCache('wp_guest_daily');
+  let url = cached;
+  if (!url && window.supabase?.from && navigator.onLine) {
+    try {
+      const { data } = await window.supabase.from('wallpapers').select('url')
+        .in('category', ['daily', '每日推荐']).order('created_at', { ascending: false }).limit(1);
+      url = data?.[0]?.url;
+      if (url) setCache('wp_guest_daily', url);
+    } catch { /* Keep the built-in wallpaper offline. */ }
   }
-
-  // ── Phase 2: Fetch fresh data from network (parallel) ──
-  await Promise.all([loadCategories(), loadWallpapers()]);
-
-  // ── Phase 3: Re-apply with fresh data ──
-  if (!isLoggedIn) {
-    wallpaperState.selectedWallpaper = null;
+  if (url && !window.authState?.user && wallpaperState.pendingWallpaper === undefined) {
+    wallpaperState.guestDefaultWallpaper = url;
+    wallpaperState.selectedWallpaper = url;
+    previewWallpaper(url);
   }
+}
 
-  if (wallpaperState.selectedWallpaper) {
-    applyWallpaper(wallpaperState.selectedWallpaper);
-    return;
-  }
-
-  if (!window.authState?.isLoggedIn) {
-    const guestDailyWallpaper = wallpaperState.wallpapers.find(
-      (item) => item.category === 'daily' || item.category === '每日推荐'
-    ) || wallpaperState.wallpapers[0];
-
-    if (guestDailyWallpaper?.url) {
-      wallpaperState.guestDefaultWallpaper = guestDailyWallpaper.url;
-      wallpaperState.selectedWallpaper = guestDailyWallpaper.url;
-      previewWallpaper(guestDailyWallpaper.url);
-    }
-  }
+function loadWallpaperCatalog() {
+  const owner = window.authState?.user?.id || '';
+  if (catalogOwner === owner && (catalogRequest || Date.now() - catalogLoadedAt < CATALOG_TTL)) return;
+  catalogOwner = owner;
+  wallpaperState.categories = getCache(CATEGORIES_CACHE_KEY) || [];
+  wallpaperState.wallpapers = (getCache(WALLPAPER_CACHE_KEY) || []).filter(w => w.category !== 'Custom');
+  wallpaperState.activeCategory = wallpaperState.categories[0]?.name || null;
+  const tasks = [];
+  if (!wallpaperState.categories.length) tasks.push(loadCategories());
+  if (owner || !wallpaperState.wallpapers.length) tasks.push(loadWallpapers());
+  catalogRequest = Promise.all(tasks).then(() => {
+    if (owner !== catalogOwner) return;
+    catalogRequest = null;
+    if (wallpaperState.categories.length && wallpaperState.wallpapers.length) catalogLoadedAt = Date.now();
+    if (!document.getElementById('wallpaperModal')?.classList.contains('hidden')) renderWallpaperUI();
+  });
 }
 
 // Relative luminance (0..1) of a #hex or rgb() color, or null if unparsable.
@@ -113,8 +101,8 @@ function wallpaperColorLuminance(color) {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
 
-// Paints a wallpaper on <body>. No id falls back to the built-in mesh in
-// home.css; a solid color must also clear that mesh image. The tone tells the
+// Paints a wallpaper on <body>. No id restores the local landscape in
+// home.css. A solid color clears the image. The tone tells the
 // clock and icon labels whether to use white or dark ink.
 function paintWallpaper(wallpaperId) {
   const style = document.body.style;
@@ -130,21 +118,20 @@ function paintWallpaper(wallpaperId) {
     const lum = wallpaperColorLuminance(wallpaperId);
     if (lum !== null && lum > 0.45) tone = 'light';
   } else {
-    style.backgroundImage = `url('${wallpaperId}')`;
     style.backgroundSize = 'cover';
     style.backgroundPosition = 'center';
     style.backgroundAttachment = 'fixed';
-    const mediaCache = window.MediaCache;
-    if (mediaCache && sourceKey) {
-      mediaCache.lookup(sourceKey).then((cached) => {
-        if (!cached || document.body.dataset.wallpaperSource !== sourceKey) return;
-        style.backgroundImage = `url('${cached}')`;
+    const paint = url => {
+      if (document.body.dataset.wallpaperSource === sourceKey) style.backgroundImage = 'url(' + JSON.stringify(url) + ')';
+    };
+    if (window.MediaCache?.isCacheable(sourceKey)) {
+      window.MediaCache.lookup(sourceKey).then(cached => {
+        if (document.body.dataset.wallpaperSource !== sourceKey) return;
+        paint(cached || sourceKey);
+        if (!cached) window.MediaCache.warm(sourceKey);
       });
-      // Let the visible image use the network/HTTP cache first, then persist
-      // the bytes so the next page load can paint before the network responds.
-      window.setTimeout(() => {
-        if (document.body.dataset.wallpaperSource === sourceKey) mediaCache.warm?.(sourceKey);
-      }, 900);
+    } else {
+      paint(sourceKey);
     }
   }
   document.body.dataset.wallpaperTone = tone;
@@ -156,7 +143,7 @@ function previewWallpaper(wallpaperId) {
 
 // Load categories from Supabase
 async function loadCategories() {
-  if (!supabase) {
+  if (!window.supabase?.from) {
     console.error('Supabase not initialized');
     return;
   }
@@ -184,7 +171,7 @@ async function loadCategories() {
 
 // Load wallpapers from Supabase
 async function loadWallpapers() {
-  if (!supabase) {
+  if (!window.supabase?.from) {
     console.error('Supabase not initialized');
     return;
   }
@@ -213,9 +200,9 @@ async function loadWallpapers() {
       return;
     }
 
-    if (data) {
+    if (data && userId === window.authState?.user?.id) {
       wallpaperState.wallpapers = data;
-      setCache(WALLPAPER_CACHE_KEY, data);
+      setCache(WALLPAPER_CACHE_KEY, data.filter(w => w.category !== 'Custom'));
     }
 
     wallpaperState.isLoading = false;
@@ -230,11 +217,8 @@ function applyWallpaper(wallpaperId, options = {}) {
   const shouldSync = options.sync !== false;
   const syncWallpaperSelection = async () => {
     if (!shouldSync || !window.authState || !window.authState.isLoggedIn) return true;
-    if (window.saveUserDataToBackend) {
-      return await window.saveUserDataToBackend(true);
-    } else if (window.markHomeConfigUpdated) {
-      return await window.markHomeConfigUpdated();
-    }
+    if (window.markHomeConfigUpdated) return window.markHomeConfigUpdated();
+    if (window.saveUserDataToBackend) return window.saveUserDataToBackend(false);
     return true;
   };
 
@@ -261,6 +245,7 @@ function openWallpaperModal() {
     wallpaperState.baseWallpaper = wallpaperState.selectedWallpaper;
     wallpaperState.pendingWallpaper = wallpaperState.selectedWallpaper;
     modal.classList.remove('hidden');
+    loadWallpaperCatalog();
     renderWallpaperUI();
   }
 }

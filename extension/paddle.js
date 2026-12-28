@@ -16,9 +16,20 @@ const PADDLE_PRICES = {
 
 let paddleInitialized = false;
 
-// Initialize Paddle
-function initializePaddle() {
-  if (paddleInitialized) return Promise.resolve();
+let paddleLoad;
+async function initializePaddle() {
+  if (paddleInitialized) return;
+  if (!window.Paddle) {
+    paddleLoad ??= new Promise((resolve, reject) => {
+      const script = document.createElement('script');
+      script.src = document.querySelector('meta[name="paddle-sdk"]').content;
+      script.onload = resolve;
+      script.onerror = () => reject(new Error('Paddle SDK failed to load'));
+      document.head.appendChild(script);
+    }).finally(() => { paddleLoad = null; });
+    await paddleLoad;
+    if (paddleInitialized) return;
+  }
   
   return new Promise((resolve, reject) => {
     if (typeof Paddle === 'undefined') {
@@ -228,9 +239,4 @@ window.initializePaddle = initializePaddle;
 
 document.addEventListener('DOMContentLoaded', () => {
   handlePaddleReturn();
-  
-  // Pre-initialize Paddle if token is available
-  if (paddleClientToken) {
-    initializePaddle().catch(() => {});
-  }
 });

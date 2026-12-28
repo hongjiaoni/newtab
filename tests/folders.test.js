@@ -42,6 +42,8 @@ function extractFunction(src, name) {
 
 const FUNCS = [
   'isValidSiteIcon',
+  'localMark',
+  'vectorIcon',
   'getFaviconSources',
   'getSiteFaviconUrl',
   'loadFavicon',
@@ -144,9 +146,26 @@ describe('site tiles rendering', () => {
     expect(tiles.length).toBe(2);
     const img = tiles[0].querySelector('img.site-tile-favicon');
     expect(img).toBeTruthy();
-    expect(img.src).toContain('google.com');
+    expect(img.src).toBe(ctx.localMark('google.com'));
     expect(tiles[0].querySelector('.site-tile-name').textContent).toBe('Google');
     expect(tiles[0].querySelector('.site-tile-icon')).toBeTruthy();
+  });
+
+  it('reorders a focused shortcut with the keyboard and keeps focus', () => {
+    ctx.renderHome();
+    const first = ctx.contentEl.querySelector('.site-tile');
+    expect(first.getAttribute('role')).toBe('link');
+    first.focus();
+    first.dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowRight', altKey: true, shiftKey: true}));
+    expect(ctx.state.siteOrder).toEqual(['f1', 'a', 'b']);
+    expect(document.activeElement).toBe(first);
+  });
+
+  it('serves all starter marks without a network request and matches full hosts', () => {
+    for (const host of ['google.com', 'github.com', 'youtube.com', 'twitter.com', 'mail.google.com']) {
+      expect(ctx.getFaviconSources('https://' + host)[0]).toMatch(/^data:image\/svg\+xml,/);
+    }
+    expect(ctx.getFaviconSources('https://google.com.example.org')[0]).not.toMatch(/^data:/);
   });
 
   it('keeps unchanged tiles when re-rendering (background sync does not reload icons)', () => {
@@ -185,7 +204,7 @@ describe('site tiles rendering', () => {
     expect(folderTile).toBeTruthy();
     const minis = folderTile.querySelectorAll('.folder-tile-icon .folder-mini');
     expect(minis.length).toBe(1);
-    expect(minis[0].querySelector('img').src).toContain('google.com');
+    expect(minis[0].querySelector('img').src).toBe(ctx.localMark('google.com'));
   });
 
   it('uses a valid custom icon first and ignores unsafe ones', () => {
@@ -209,6 +228,7 @@ describe('site tiles rendering', () => {
   });
 
   it('falls back through favicon sources, then to the letter tile', () => {
+    ctx.state.sites[0].url = 'https://example.org';
     ctx.renderHome();
     const icon = ctx.contentEl.querySelector('.site-tile.link-tile .site-tile-icon');
     const img = icon.querySelector('img.site-tile-favicon');
