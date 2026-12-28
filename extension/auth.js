@@ -78,16 +78,15 @@ async function ensureProfileExists(user) {
   if (!supabase || !user) return;
 
   try {
-    // First check if profile exists
+    // Fetch membership and profile once for an existing account.
     const { data: existing, error: fetchError } = await supabase
       .from('profiles')
-      .select('id')
+      .select('*')
       .eq('id', user.id)
       .single();
 
-    if (existing) {
-      return;
-    }
+    if (existing) return existing;
+    if (authState.user !== user) return;
 
     // Profile doesn't exist, create it
     if (fetchError && fetchError.code === 'PGRST116') {
@@ -128,7 +127,7 @@ async function ensureProfileExists(user) {
 
 // Initialize auth on page load
 async function initializeAuth() {
-  if (!supabase) return;
+  if (!window.supabase?.auth) return;
 
   // Check active session
   const { data: { session } } = await supabase.auth.getSession();
@@ -152,23 +151,35 @@ async function initializeAuth() {
   }
 
   // Listen for auth changes
-  supabase.auth.onAuthStateChange((_event, session) => {
+  supabase.auth.onAuthStateChange((event, session) => {
     if (session) {
+      if (event === 'INITIAL_SESSION' && authState.user?.id === session.user.id) return;
       handleSession(session);
-    } else {
-      authState.isLoggedIn = false;
-      authState.user = null;
-      authState.profile = null;
-      updateAuthUI();
-      if (window.initializeMembership) {
-        window.initializeMembership();
-      }
+    } else if (authState.user || localStorage.getItem('lastAuthUid')) {
+      clearAccountView();
+      if (event !== 'SIGNED_OUT' || !loggingOut) window.location.reload();
     }
   });
 }
 
-// Handle Valid Session
-async function handleSession(session) {
+let loadingSession = null;
+function handleSession(session) {
+  const uid = session.user.id;
+  if (authState.user?.id === uid && loadingSession) return loadingSession;
+  if (authState.user && authState.user.id !== uid) {
+    clearAccountView();
+    window.location.reload();
+    return;
+  }
+  const task = restoreSession(session).finally(() => {
+    if (loadingSession === task) loadingSession = null;
+  });
+  loadingSession = task;
+  return task;
+}
+
+async function restoreSession(session) {
+  const firstLoad = authState.user?.id !== session.user.id;
   authState.isLoggedIn = true;
   authState.user = session.user;
   window.authState = authState; // Ensure window reference is updated
@@ -185,66 +196,34 @@ async function handleSession(session) {
     localStorage.setItem(AUTH_LAST_LOGIN_AT_KEY, String(Date.now()));
   }
 
-  // Ensure profile exists in database (create if not exists)
-  await ensureProfileExists(session.user);
-
-  // Load extra profile data
-  try {
-    const { data, error } = await supabase
-      .from('profiles')
-      .select('*')
-      .eq('id', session.user.id)
-      .single();
-
-    if (data) {
-      authState.profile = data;
-    } else if (error) {
-      console.error('Error fetching profile:', error);
+  if (firstLoad) {
+    window.HomeStatus?.connect(session.user.id);
+    authState.homeReady = false;
+    const restored = await window.hydrateCachedConfigFromLastUser?.();
+    if (authState.user !== session.user) return;
+    authState.homeReady = !!restored;
+    if (!authState.homeReady && typeof state !== 'undefined') {
+      // Never publish guest defaults as the first snapshot of an existing user.
+      state.sites = [];
+      state.siteOrder = [];
+      state.tags = [];
+      state.tagOrder = [];
+      state.openFolderId = null;
+      window.renderHome?.();
     }
-  } catch (err) {
-    console.error('Error fetching profile:', err);
   }
 
+  // Returning users can refresh or flush their queue without waiting for profile I/O.
+  const refresh = authState.homeReady ? window.loadUserData?.({ skipLocalHydration: true }) : null;
+  const profile = await ensureProfileExists(session.user);
+  if (authState.user !== session.user) return;
+  authState.profile = profile || null;
   updateAuthUI();
-
   cleanUrlToHome();
-
-  // IMPORTANT: membership tier is needed before loading premium settings (theme/font)
-  if (window.initializeMembership) {
-    await window.initializeMembership();
-  }
-
-  if (window.waitForUserDataRuntimeReady) {
-    try {
-      await window.waitForUserDataRuntimeReady();
-    } catch (err) {
-      console.error('Failed while waiting for user data runtime:', err);
-    }
-  }
-
-  const hasLocalPendingConfig = !!window.hasAnyPendingUserConfig?.(session.user.id);
-
-  // Fast path: apply cached premium settings immediately (theme/font) before hitting network.
-  if (hasLocalPendingConfig && window.applyCachedUserData) {
-    try {
-      window.applyCachedUserData({ uid: session.user.id, effectiveTier: window.membershipState?.tier || 1 });
-    } catch (err) {
-      console.error('Failed to apply cached user data:', err);
-    }
-  }
-
-  // Trigger data load from server
-  if (window.loadUserData) {
-    await window.loadUserData({ force: true, skipLocalHydration: !hasLocalPendingConfig });
-  }
-
-  if (window.flushPendingProfileSync) {
-    try {
-      await window.flushPendingProfileSync();
-    } catch (err) {
-      console.error('Error flushing pending sync:', err);
-    }
-  }
+  await Promise.all([
+    window.initializeMembership?.(authState.profile),
+    refresh ?? window.loadUserData?.({ skipLocalHydration: true })
+  ]);
 }
 
 // Google Login (Web)
@@ -347,7 +326,7 @@ async function handleExtensionLogin() {
 
 // Google Login (dispatches to web or extension flow)
 async function handleLoginClick() {
-  if (!supabase) {
+  if (!window.supabase?.auth) {
     console.error('Supabase object is missing!');
     showNotification(getSystemMessage('supabaseMissing', 'Supabase is not initialized. Please check your config.js credentials.'), 'error');
     return;
@@ -367,67 +346,66 @@ async function handleLoginClick() {
 
 window.handleLoginClick = handleLoginClick; // Ensure global access
 
-// Logout
+// Clear the shared legacy view on logout. A pending upload belongs only to
+// its uid and must survive until that same account signs back in.
+let loggingOut = false;
 async function handleLogout() {
-  if (!supabase) return;
-
-  const { error } = await supabase.auth.signOut();
-  if (error) {
-    console.error('Logout error (server-side):', error);
-    // Continue with local cleanup even if server request fails
+  if (loggingOut) return;
+  loggingOut = true;
+  const client = window.supabase?.auth;
+  try {
+    const result = await client?.signOut();
+    if (result?.error) await client.signOut({ scope: 'local' });
+  } finally {
+    signOutLocally();
   }
-
-  // Always clear local state regardless of server response
-  signOutLocally();
 }
 
-function signOutLocally() {
-  // Clear only NewTab-related local storage data
+function clearAccountView() {
+  const uid = authState.user?.id || localStorage.getItem('lastAuthUid');
+  window.resetHomeSync?.();
+  authState.isLoggedIn = false;
+  authState.user = null;
+  authState.profile = null;
+  authState.homeReady = false;
+  loadingSession = null;
+  // The account store is keyed by verified uid. Never erase a queued edit
+  // on sign-out or read it from a guest session.
   const keysToRemove = [
-    'auth_last_login_at', 'auth_pending_login_at', 'lastAuthUid',
-    'user_sites', 'user_tags', 'user_site_tags',
-    'user_site_order', 'user_tag_order',
-    'cached_user_data', 'cached_settings',
-    'selectedWallpaper', 'userDataCache', 'themeConfig'
+    AUTH_LAST_LOGIN_AT_KEY, AUTH_PENDING_LOGIN_AT_KEY,
+    'sites', 'tags', 'tagOrder', 'siteOrder', 'links',
+    'engineId', 'engineIndex', 'enabledEngineIds', 'customEngine', 'deletedEngineIds',
+    'viewMode', 'timeFormat', 'dateFormatIndex', 'openBehavior', 'zoomLevel',
+    'user_sites', 'user_tags', 'user_site_tags', 'user_site_order', 'user_tag_order',
+    'cached_user_data', 'cached_settings', 'selectedWallpaper', 'wp_cache_data',
+    'userDataCache', 'themeConfig'
   ];
-  keysToRemove.forEach(key => localStorage.removeItem(key));
-
-  // Reset local state to defaults
+  if (localStorage.getItem('lastAuthUid') === uid || !localStorage.getItem('lastAuthUid')) {
+    keysToRemove.forEach(key => localStorage.removeItem(key));
+    localStorage.removeItem('lastAuthUid');
+  }
   if (typeof state !== 'undefined') {
     state.sites = [];
     state.tags = [];
     state.tagOrder = [];
     state.siteOrder = [];
-    state.engineIndex = 0;
-    state.dateFormatIndex = 0;
-    state.timeFormat = '24h';
-    state.viewMode = 'general';
+    state.openFolderId = null;
+    window.renderHome?.();
   }
+  window.previewWallpaper?.(null);
+}
 
-  // Reset wallpaper
-  if (window.wallpaperState) {
-    window.wallpaperState.selectedWallpaper = null;
-    if (window.previewWallpaper) window.previewWallpaper(null);
-  }
-
-  // Clear chrome.storage.local in extension mode, then reload
-  // so Supabase doesn't find a stale session on next load.
-  if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
-    try {
-      chrome.storage.local.clear(function() {
-        if (chrome.runtime.lastError) {
-          console.error('Failed to clear chrome.storage.local:', chrome.runtime.lastError);
-        }
-        window.location.reload();
-      });
-      return;
-    } catch (e) {
-      console.error('Failed to clear chrome.storage.local:', e);
-    }
-  }
-
+function signOutLocally() {
+  clearAccountView();
   window.location.reload();
 }
+
+window.addEventListener('storage', event => {
+  if (event.key === 'lastAuthUid' && authState.user && event.newValue !== authState.user.id) {
+    clearAccountView();
+    window.location.reload();
+  }
+});
 
 // Update auth UI (Avatar vs Login button)
 // Toolbar avatar: Google photo when signed in, a default glyph otherwise.

@@ -1,4 +1,3 @@
-#!/usr/bin/env node
 // ===== NewTab Extension Sync & Build Script =====
 // Single-source strategy: public/ is the only source of truth for app code.
 // This script regenerates the shared files under extension/ and transforms
@@ -30,6 +29,11 @@ export const COPY_FILES = [
   'glass.css',
   'glass.js',
   'home.css',
+  'lake.svg',
+  'home-status.js',
+  'collections.js',
+  'collection-ui.js',
+  'collection.css',
   'workspace.css',
   'workspace.js',
   'script.js',
@@ -37,6 +41,7 @@ export const COPY_FILES = [
   'controls.css',
   'auth.js',
   'config.js',
+  'home-store.js',
   'data-sync.js',
   'membership.js',
   'media-cache.js',
@@ -62,6 +67,7 @@ function read(p) { return fs.readFileSync(p, 'utf8'); }
 function write(p, s) { fs.writeFileSync(p, s); }
 
 export function transformIndexHtml(html) {
+  const eol = html.includes('\r\n') ? '\r\n' : '\n';
   let out = html;
 
   // 1) Local assets: strip cache-busting query (?v=...) and leading slash
@@ -97,7 +103,8 @@ export function transformIndexHtml(html) {
   if (!/<\/body>/i.test(out)) throw new Error('transform: </body> not found');
   out = out.replace(/<\/body>/i, '<script src="adapter/click-handler.js"></script>\n</body>');
 
-  return out;
+  // Match checkout line endings for injected adapter tags as well.
+  return out.replace(/\r?\n/g, eol);
 }
 
 export function buildExtension() {

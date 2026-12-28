@@ -1542,6 +1542,45 @@ Object.assign(translations.ko, {
 });
 
 
+Object.assign(translations.zh, {
+  syncRetry: '已存本机 · 重试同步', localSaveFailed: '本机保存失败，请检查可用存储空间',
+  syncRestore: '同步冲突 · 恢复本机副本', syncRestoreConfirm: '用冲突时保留的本机副本替换当前首页并同步到云端？'
+});
+Object.assign(translations.en, {
+  syncRetry: 'Saved locally · Retry sync', localSaveFailed: 'Could not save locally. Check your available storage.',
+  syncRestore: 'Sync conflict · Restore local copy', syncRestoreConfirm: 'Replace your current home with the local copy from the conflict and sync it to the cloud?'
+});
+Object.assign(translations.fr, {
+  syncRetry: 'Enregistré ici · Réessayer', localSaveFailed: 'Échec de la sauvegarde locale. Vérifiez l’espace disponible.',
+  syncRestore: 'Conflit · Restaurer la copie locale', syncRestoreConfirm: 'Remplacer votre accueil par la copie locale conservée et la synchroniser ?'
+});
+Object.assign(translations.es, {
+  syncRetry: 'Guardado aquí · Reintentar', localSaveFailed: 'No se pudo guardar. Comprueba el espacio disponible.',
+  syncRestore: 'Conflicto · Restaurar copia local', syncRestoreConfirm: '¿Reemplazar el inicio por la copia local guardada y sincronizarla?'
+});
+Object.assign(translations.ja, {
+  syncRetry: '端末に保存済み · 再同期', localSaveFailed: '保存できませんでした。空き容量を確認してください。',
+  syncRestore: '競合 · 端末のコピーを復元', syncRestoreConfirm: '競合時の端末のコピーで現在のホームを置き換えて同期しますか？'
+});
+Object.assign(translations.ko, {
+  syncRetry: '기기에 저장됨 · 다시 동기화', localSaveFailed: '저장하지 못했습니다. 저장 공간을 확인하세요.',
+  syncRestore: '충돌 · 로컬 사본 복원', syncRestoreConfirm: '현재 홈을 충돌 당시 보관한 로컬 사본으로 바꾸고 동기화할까요?'
+});
+
+const homeLabels = ['clearSearch', 'submitSearch', 'syncTitle', 'syncTimeLabel', 'syncDurationLabel',
+  'startupLabel', 'syncFailuresLabel', 'syncCheck', 'syncChecking', 'syncDone', 'syncPending',
+  'syncOffline', 'syncOfflinePending', 'syncConflict', 'syncWaiting'];
+for (const [locale, values] of Object.entries({
+  zh: ['清空搜索', '搜索', '首页同步', '上次成功同步', '最近同步耗时', '搜索就绪耗时', '本页同步失败次数', '立即同步', '正在同步…', '已与云端同步', '已存本机，等待同步', '当前离线，联网后自动检查', '已存本机，联网后自动上传', '存在不同版本，已保留本机副本', '等待云端确认'],
+  en: ['Clear search', 'Search', 'Home sync', 'Last synced', 'Last sync duration', 'Search ready', 'Failed syncs this page', 'Sync now', 'Syncing…', 'Up to date', 'Saved locally, waiting to sync', 'Offline. Will check when online.', 'Saved locally. Will upload when online.', 'Versions differ. A local copy is available.', 'Waiting for cloud confirmation'],
+  fr: ['Effacer', 'Rechercher', 'Synchronisation', 'Dernière réussite', 'Durée de synchro', 'Recherche prête', 'Échecs sur cette page', 'Synchroniser', 'Synchronisation…', 'À jour', 'Enregistré ici, en attente', 'Hors ligne. Reprise automatique.', 'Enregistré ici. Envoi à la reconnexion.', 'Versions différentes. Copie locale conservée.', 'En attente de confirmation'],
+  es: ['Borrar', 'Buscar', 'Sincronización', 'Última sincronización', 'Duración', 'Búsqueda lista', 'Fallos en esta página', 'Sincronizar ahora', 'Sincronizando…', 'Al día', 'Guardado aquí, en espera', 'Sin conexión. Se reanudará automáticamente.', 'Guardado aquí. Se subirá al volver en línea.', 'Hay dos versiones. Se guardó la copia local.', 'Esperando confirmación'],
+  ja: ['検索をクリア', '検索', 'ホームの同期', '最終同期', '同期時間', '検索の準備時間', 'このページの同期失敗数', '今すぐ同期', '同期中…', '同期済み', '端末に保存済み、同期待ち', 'オフラインです。接続時に確認します', '端末に保存済み。接続時に送信します', '競合のため端末のコピーを保持しました', 'クラウドの確認待ち'],
+  ko: ['검색어 지우기', '검색', '홈 동기화', '마지막 동기화', '동기화 소요 시간', '검색 준비 시간', '이 페이지의 동기화 실패', '지금 동기화', '동기화 중…', '동기화 완료', '기기에 저장됨, 동기화 대기 중', '오프라인입니다. 연결되면 확인합니다.', '기기에 저장됨. 연결되면 업로드합니다.', '버전이 달라 로컬 사본을 보관했습니다.', '클라우드 확인 대기 중']
+})) {
+  homeLabels.forEach((key, index) => { translations[locale][key] = values[index]; });
+}
+
 function normalizeLocale(input) {
   if (!input) return 'zh';
   const v = String(input).trim();
@@ -1640,6 +1679,12 @@ window.i18n = i18n;
 window.updateAllText = function () {
   // Update search input placeholder
   searchInput.placeholder = i18n.t('search');
+  searchInput.setAttribute('aria-label', searchInput.placeholder);
+  document.getElementById('searchClear').setAttribute('aria-label', i18n.t('clearSearch'));
+  document.getElementById('submitSearch').setAttribute('aria-label', i18n.t('submitSearch'));
+  document.getElementById('folderClose').setAttribute('aria-label', i18n.t('close'));
+  window.HomeStatus?.render();
+  window.translateCollections?.();
 
   // Update modal title
   const modalTitle = document.getElementById('addModalTitle');
@@ -1745,7 +1790,7 @@ window.updateAllText = function () {
 
   updateSettingsMenu();
   syncSettingsModalUI?.();
-  renderAddSiteCatalog();
+  if (!document.getElementById('addModal')?.classList.contains('hidden')) renderAddSiteCatalog();
   window.renderWorkbench?.();
 
   // Auth UI logic: update the auth container handled by auth.js but ensure we call it
@@ -1929,11 +1974,25 @@ function engineDomain(engine) {
   }
 }
 
-function getEngineFallbackIcon(engine, bust) {
-  const domain = engineDomain(engine);
-  return domain
-    ? 'https://icons.duckduckgo.com/ip3/' + encodeURIComponent(domain) + '.ico' + faviconBustQuery(bust, true)
-    : 'https://www.google.com/favicon.ico' + faviconBustQuery(bust, true);
+// Local vector marks keep the starter grid and search usable without a CDN.
+function localMark(host) {
+  const icons = {
+    'google.com': '<g stroke-width="4.5" fill="none"><path stroke="#ea4335" d="M4 8A9 9 0 0 1 18.3 5.5"/><path stroke="#fbbc05" d="M4 7.8a9 9 0 0 0 0 8.4"/><path stroke="#34a853" d="M4 16a9 9 0 0 0 14 2.9"/><path stroke="#4285f4" d="M16.5 20Q21 17.6 20.7 12H12"/></g>',
+    'youtube.com': '<rect y="4" width="24" height="16" rx="4.8" fill="#f03"/><path fill="white" d="M10 8.2v7.6l6.5-3.8z"/>',
+    'twitter.com': '<path fill="#15191e" d="M1 2h6.9L14 10l7-8h2l-8 9.3L23.3 22h-7L10 13.8 3 22H.8L9 12.5zm3.3 1.6 12.8 16.8h2.8L7.1 3.6z" fill-rule="evenodd"/>',
+    'mail.google.com': '<path stroke="#4285f4" stroke-width="4" d="M2 7v14"/><path stroke="#34a853" stroke-width="4" d="M22 7v14"/><path stroke="#ea4335" stroke-width="4" fill="none" d="M2 6l10 7.5L22 6"/><path fill="#c5221f" d="M0 9V6q0-4 4-1l1.5 1v7z"/><path fill="#fbbc04" d="M24 9V6q0-4-4-1l-1.5 1v7z"/>',
+    'github.com': '<circle cx="12" cy="12" r="11.6" fill="#191e25"/><path fill="white" d="M5.7 5l3.5 1.5a14 14 0 0 1 5.6 0L18.3 5q.7 1.4.1 3.5c3 4.2.4 8.7-4.6 8.9q1.2.6 1.2 2.6v3.7H9v-2.5q-3.1.7-4.2-2.1L3.4 17.6q1.2-.5 2.6 1.3.9 1.4 3.1.6.1-1.4 1.1-2.1c-5-.2-7.6-4.7-4.6-8.9Q5 6.4 5.7 5"/>'
+  };
+  const mark = icons[host === 'x.com' ? 'twitter.com' : host];
+  return typeof mark === 'string' ? vectorIcon(mark) : '';
+}
+
+function vectorIcon(shape) {
+  return 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 24 24">' + shape + '</svg>');
+}
+
+function getEngineFallbackIcon() {
+  return vectorIcon('<g stroke="#78879d" stroke-width="2" fill="none"><circle cx="10" cy="10" r="7"/><path d="m15 15 7 7"/></g>');
 }
 
 // Brands with a vector mark on the Simple Icons CDN. It is the last resort:
@@ -1971,6 +2030,8 @@ function dedupeUrls(urls) {
 // 16px, which is what makes the engines without a Google icon work.
 function getEngineIconSources(engine, bust) {
   const domain = engineDomain(engine);
+  const mark = localMark(domain);
+  if (mark) return [mark];
   const bustQuery = faviconBustQuery(bust);
   const sources = [];
   if (domain) {
@@ -1979,7 +2040,6 @@ function getEngineIconSources(engine, bust) {
     sources.push('https://' + domain + '/favicon.ico' + faviconBustQuery(bust, true));
     sources.push('https://icon.horse/icon/' + encodeURIComponent(domain) + bustQuery);
   }
-  sources.push('https://www.google.com/favicon.ico' + faviconBustQuery(bust, true));
   const slug = ENGINE_SIMPLEICON_SLUGS[String(engine?.id || '')];
   if (slug) sources.push('https://cdn.simpleicons.org/' + slug + bustQuery);
   return dedupeUrls(sources);
@@ -2150,10 +2210,13 @@ function reconcileEngineStateAfterCatalogLoad() {
 }
 
 async function loadGlobalEngineCatalog() {
-  if (!window.supabase) return false;
-
+  if (!window.supabase?.from) return false;
+  const cacheKey = 'global_engines_v1';
   try {
-    const { data, error } = await window.supabase
+    let cached;
+    try { cached = JSON.parse(localStorage.getItem(cacheKey)); } catch {}
+    const fresh = Array.isArray(cached?.rows) && Date.now() - cached.ts < 3600000;
+    const { data, error } = fresh ? { data: cached.rows } : await window.supabase
       .from('search_engines')
       .select('id,name_en,name_zh,url,icon,is_active,sort_order')
       .order('sort_order', { ascending: true });
@@ -2190,6 +2253,9 @@ async function loadGlobalEngineCatalog() {
       });
 
     if (!list.length) return false;
+    if (!fresh) {
+      try { localStorage.setItem(cacheKey, JSON.stringify({ rows, ts: Date.now() })); } catch {}
+    }
     // The server list leads; built-in engines it lacks are kept after it.
     const serverIds = new Set(list.map((e) => e.id));
     ENGINE_CATALOG = list
@@ -2201,36 +2267,6 @@ async function loadGlobalEngineCatalog() {
   } catch (err) {
     console.warn('Failed to load global search engines:', err);
     return false;
-  }
-}
-
-async function logSearchQueryToSupabase(query, engine) {
-  if (!window.supabase) return;
-  if (!window.authState || !window.authState.isLoggedIn || !window.authState.user) return;
-
-  const userId = window.authState.user.id;
-  if (!userId) return;
-
-  const locale = (typeof i18n !== 'undefined' ? i18n.currentLocale : (localStorage.getItem('locale') || 'zh'));
-  const payload = {
-    user_id: userId,
-    query: String(query || ''),
-    engine_id: String(engine?.id || ''),
-    engine_url: String(engine?.url || ''),
-    locale: String(locale || 'zh')
-  };
-
-  try {
-    const insertPromise = window.supabase.from('search_logs').insert(payload);
-    const res = await Promise.race([
-      insertPromise,
-      new Promise((resolve) => setTimeout(() => resolve(null), 350))
-    ]);
-    if (res && res.error) {
-      console.warn('Failed to log search:', res.error);
-    }
-  } catch (err) {
-    console.warn('Failed to log search:', err);
   }
 }
 
@@ -2258,6 +2294,24 @@ function getCatalogAddableEngines(enabledIds) {
   return ENGINE_CATALOG.filter((e) => !set.has(e.id));
 }
 
+// Account snapshots are restored by auth.js only after the session resolves.
+// A damaged guest key must not stop search or erase unrelated preferences.
+const awaitingHomeSession = !!localStorage.getItem('lastAuthUid');
+function readHomeList(key) {
+  if (awaitingHomeSession) return [];
+  try {
+    const items = JSON.parse(localStorage.getItem(key) || '[]');
+    if (!Array.isArray(items)) return [];
+    if (key === 'sites' || key === 'links') {
+      return items.filter(item => item && typeof item.name === 'string'
+        && (item.type === 'folder' || typeof item.url === 'string'));
+    }
+    return items.filter(item => typeof item === 'string' || typeof item === 'number');
+  } catch {
+    return [];
+  }
+}
+
 let state = {
   engineIndex: parseInt(localStorage.getItem('engineIndex')) || 0,
   engineId: localStorage.getItem('engineId') || '',
@@ -2265,10 +2319,10 @@ let state = {
   customEngine: readCustomEngine(),
   dateFormatIndex: parseInt(localStorage.getItem('dateFormatIndex')) || 0, // 0: YMD, 1: MDY, 2: DMY
   timeFormat: localStorage.getItem('timeFormat') || '24h', // '24h' or '12h'
-  sites: JSON.parse(localStorage.getItem('sites')) || [],
-  tags: JSON.parse(localStorage.getItem('tags')) || [],
-  tagOrder: JSON.parse(localStorage.getItem('tagOrder')) || [],
-  siteOrder: JSON.parse(localStorage.getItem('siteOrder')) || [],
+  sites: readHomeList('sites'),
+  tags: readHomeList('tags'),
+  tagOrder: readHomeList('tagOrder'),
+  siteOrder: readHomeList('siteOrder'),
   viewMode: localStorage.getItem('viewMode') || 'general', // 'general' or 'minimalist'
   openBehavior: localStorage.getItem('openBehavior') || 'newtab', // 'newtab' | 'current'
   zoomLevel: localStorage.getItem('zoomLevel') || '100',
@@ -2332,6 +2386,9 @@ function migrateLocalSiteIdsToUuid() {
 
   if (changed) {
     state.siteOrder = (state.siteOrder || []).map((id) => idMap.get(String(id)) || id);
+    for (const site of state.sites) {
+      if (Array.isArray(site.children)) site.children = site.children.map(id => idMap.get(String(id)) || id);
+    }
     saveData(false);
   }
 }
@@ -2369,7 +2426,9 @@ function handleDragStart(event, id, type, source, index) {
   }
   const el = dragState.draggedElement;
   // After the browser has snapshotted the drag image, leave a ghost behind.
-  requestAnimationFrame(() => el?.classList.add('dragging'));
+  requestAnimationFrame(() => {
+    if (dragState.draggedElement === el && dragState.draggedId === id) el?.classList.add('dragging');
+  });
 }
 
 function clearFolderHover() {
@@ -2381,19 +2440,25 @@ function clearFolderHover() {
 
 // Reorders tiles in place and animates every tile from its old position.
 function animateTileReorder(grid, mutate) {
+  if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+    mutate();
+    return;
+  }
   const zoom = parseFloat(getComputedStyle(document.documentElement).zoom) || 1;
   const tiles = Array.from(grid.children);
   const before = new Map(tiles.map((t) => [t, t.getBoundingClientRect()]));
   mutate();
-  if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
-  tiles.forEach((t) => {
+  // Finish layout reads before scheduling animations. Skip offscreen rows.
+  const after = tiles.map(t => t.getBoundingClientRect());
+  tiles.forEach((t, i) => {
     const a = before.get(t);
-    const b = t.getBoundingClientRect();
+    const b = after[i];
+    if (Math.max(a.bottom, b.bottom) < 0 || Math.min(a.top, b.top) > window.innerHeight) return;
     const dx = (a.left - b.left) / zoom;
     const dy = (a.top - b.top) / zoom;
     if (Math.abs(dx) < 1 && Math.abs(dy) < 1) return;
     t.animate([{ transform: 'translate(' + dx + 'px, ' + dy + 'px)' }, { transform: 'none' }],
-      { duration: 300, easing: 'cubic-bezier(0.2, 0.9, 0.25, 1.15)' });
+      { duration: 175, easing: 'cubic-bezier(0.2, 0.7, 0.25, 1)' });
   });
 }
 
@@ -2416,6 +2481,7 @@ function finishFolderHover(targetId) {
   const wasFolder = (state.sites || []).some((x) => x && x.id === targetId && x.type === 'folder');
   const folderId = mergeIntoFolder(draggedId, targetId);
   dragState.draggedId = null; // the drag is consumed
+  dragState.reordered = false;
   saveData();
   renderHome();
   // Only a newly made folder opens for naming
@@ -2444,6 +2510,7 @@ function handleDragOver(event) {
   if (dragState.draggedSource === 'folder') {
     const folder = getOpenFolder();
     if (!folder || !Array.isArray(folder.children)) return false;
+    if (performance.now() - (dragState.lastSwapAt ?? -Infinity) < 180) return false;
     const from = folder.children.indexOf(dragState.draggedId);
     const to = folder.children.indexOf(targetId);
     if (from !== -1 && to !== -1 && from !== to) {
@@ -2454,6 +2521,7 @@ function handleDragOver(event) {
         grid.insertBefore(draggedEl, from < to ? targetTile.nextSibling : targetTile);
       });
       dragState.reordered = true;
+      dragState.lastSwapAt = performance.now();
     }
     return false;
   }
@@ -2499,7 +2567,7 @@ function handleDragOver(event) {
 function handleDrop(event, targetId, targetType) {
   event.preventDefault();
   event.stopPropagation();
-  if (!dragState.draggedId || dragState.draggedId === targetId) return false;
+  if (!dragState.draggedId || dragState.draggedId === targetId || dragState.draggedSource === 'folder') return false;
 
   const tile = event.currentTarget?.closest?.('.site-tile') || event.currentTarget;
   let overIcon = targetType === 'folder';
@@ -2524,7 +2592,10 @@ function handleDrop(event, targetId, targetType) {
 function handleDragEnd(event) {
   clearFolderHover();
   if (dragState.draggedElement) dragState.draggedElement.classList.remove('dragging');
-  if (dragState.reordered) saveData();
+  if (dragState.reordered) {
+    saveData();
+    homeRenderDeferred = true;
+  }
   dragState.draggedId = null;
   dragState.draggedType = null;
   dragState.draggedSource = null;
@@ -2741,7 +2812,6 @@ window.openFolder = openFolder;
 window.closeFolder = closeFolder;
 
 // ===== Zoom Level =====
-const ZOOM_FACTORS = { '100': 0.9, '125': 1.125, '150': 1.35 };
 function applyZoomLevel(level, persist) {
   const zoom = ['100', '125', '150'].includes(String(level)) ? String(level) : '100';
   state.zoomLevel = zoom;
@@ -2771,7 +2841,7 @@ const contextMenuState = {
 };
 
 // Migrate old data if exists
-const oldLinks = JSON.parse(localStorage.getItem('links'));
+const oldLinks = readHomeList('links');
 if (oldLinks && oldLinks.length > 0 && state.sites.length === 0) {
   state.sites = oldLinks.map(link => ({
     id: Date.now() + Math.random(),
@@ -2785,7 +2855,7 @@ if (oldLinks && oldLinks.length > 0 && state.sites.length === 0) {
 }
 
 // Initialize default sites if empty (first visit)
-if (state.sites.length === 0) {
+if (!awaitingHomeSession && state.sites.length === 0 && localStorage.getItem('sites') !== '[]') {
   const defaultSites = [
     { name: 'GitHub', url: 'https://github.com' },
     { name: 'Google', url: 'https://google.com' },
@@ -2812,26 +2882,29 @@ if (state.siteOrder.length === 0 && state.sites.length > 0) {
 migrateLocalSiteIdsToUuid();
 
 async function saveData(syncToBackend = true) {
-  localStorage.setItem('sites', JSON.stringify(state.sites));
-  localStorage.setItem('tags', JSON.stringify(state.tags));
-  localStorage.setItem('tagOrder', JSON.stringify(state.tagOrder));
-  localStorage.setItem('siteOrder', JSON.stringify(state.siteOrder));
-  localStorage.setItem('engineIndex', state.engineIndex);
-  localStorage.setItem('engineId', state.engineId || '');
-  saveEnabledEngineIds(state.enabledEngineIds || []);
-  localStorage.setItem('dateFormatIndex', state.dateFormatIndex);
-  localStorage.setItem('timeFormat', state.timeFormat);
-  localStorage.setItem('viewMode', state.viewMode);
-
-  if (syncToBackend && window.authState && window.authState.isLoggedIn) {
-    if (window.markHomeConfigUpdated) {
-      return await window.markHomeConfigUpdated();
-    } else if (window.saveUserDataToBackend) {
-      return await window.saveUserDataToBackend();
-    }
+  if (window.authState?.isLoggedIn) {
+    // The uid-scoped snapshot is authoritative. Never mirror private sites
+    // into the guest's storage or the extension's unscoped storage bridge.
+    return syncToBackend ? window.markHomeConfigUpdated() : true;
   }
-
-  return true;
+  if (awaitingHomeSession) return false;
+  try {
+    localStorage.setItem('sites', JSON.stringify(state.sites));
+    localStorage.setItem('tags', JSON.stringify(state.tags));
+    localStorage.setItem('tagOrder', JSON.stringify(state.tagOrder));
+    localStorage.setItem('siteOrder', JSON.stringify(state.siteOrder));
+    localStorage.setItem('engineIndex', state.engineIndex);
+    localStorage.setItem('engineId', state.engineId || '');
+    saveEnabledEngineIds(state.enabledEngineIds || []);
+    localStorage.setItem('dateFormatIndex', state.dateFormatIndex);
+    localStorage.setItem('timeFormat', state.timeFormat);
+    localStorage.setItem('viewMode', state.viewMode);
+    return true;
+  } catch (err) {
+    console.warn('Local save failed:', err);
+    window.showNotification?.(i18n.t('localSaveFailed'), 'error');
+    return false;
+  }
 }
 
 // appearance.js (view mode) and data-sync.js (tag migration) save through this.
@@ -2940,8 +3013,15 @@ timeEl.addEventListener('click', async () => {
   updateTime();
 });
 
-setInterval(updateTime, 1000);
-updateTime();
+let clockTimer;
+function scheduleClock() {
+  clearTimeout(clockTimer);
+  if (document.hidden) return;
+  updateTime();
+  clockTimer = setTimeout(scheduleClock, 60010 - Date.now() % 60000);
+}
+document.addEventListener('visibilitychange', scheduleClock);
+scheduleClock();
 
 // ===== Search Engine =====
 // Engine icons use a source chain in data-favicon-sources. The delegated
@@ -2951,7 +3031,7 @@ document.addEventListener('error', (e) => {
   const img = e.target;
   if (!img || img.tagName !== 'IMG') return;
   if (advanceFaviconChain(img)) return;
-  if (img.dataset.fallbackSrc && img.src !== img.dataset.fallbackSrc) {
+  if (img.dataset.fallbackSrc && img.getAttribute('src') !== img.dataset.fallbackSrc) {
     img.src = img.dataset.fallbackSrc;
   }
 }, true);
@@ -2966,8 +3046,6 @@ document.addEventListener('load', (e) => {
 }, true);
 
 function renderSearchEngine() {
-  const enabledIds = state.enabledEngineIds || [];
-  const enabled = getEnabledEngines(enabledIds);
   const engine = getCurrentEngine();
 
   if (engine) {
@@ -2976,7 +3054,16 @@ function renderSearchEngine() {
     setFaviconChain(engineIcon, ['https://www.google.com/favicon.ico'], 'https://www.google.com/favicon.ico');
   }
 
-  const addable = getCatalogAddableEngines(enabledIds);
+  searchEngineEl.title = i18n.t('searchEngines') + ' · ' + (engine ? getEngineName(engine) : '');
+  searchEngineEl.setAttribute('aria-label', searchEngineEl.title);
+  // Defer all other engine icons until the menu is actually requested.
+  if (engineMenu.classList.contains('hidden')) engineMenu.replaceChildren();
+  else renderEngineMenu();
+}
+
+function renderEngineMenu() {
+  const engine = getCurrentEngine();
+  const enabled = getEnabledEngines(state.enabledEngineIds || []);
   const addLabel = i18n.t('addEngine');
   const removeLabel = i18n.t('remove');
 
@@ -2987,13 +3074,13 @@ function renderSearchEngine() {
     const isCurrent = !!engine && eng.id === engine.id;
     const iconAttrs = faviconChainAttributes(getEngineIconSources(eng), getEngineFallbackIcon(eng));
     return `
-          <div class="engine-option ${isCurrent ? 'active' : ''}" data-engine-id="${eng.id}">
-            <div class="engine-option-main" onclick="selectEngineById('${eng.id}')">
-              <img ${iconAttrs} alt="${escapeFaviconAttr(name)}">
-              <span>${name}</span>
-            </div>
+          <div class="engine-option ${isCurrent ? 'active' : ''}" data-engine-id="${escapeFaviconAttr(eng.id)}">
+            <button type="button" class="engine-option-main" aria-pressed="${isCurrent}">
+              <img ${iconAttrs} alt="">
+              <span>${escapeFaviconAttr(name)}</span>
+            </button>
             ${enabled.length > 1 ? `
-              <button class="engine-remove" type="button" title="${removeLabel}" onclick="removeEngineById('${eng.id}')">×</button>
+              <button class="engine-remove" type="button" title="${removeLabel}" aria-label="${removeLabel} ${escapeFaviconAttr(name)}">×</button>
             ` : ''}
           </div>
         `;
@@ -3002,7 +3089,7 @@ function renderSearchEngine() {
 
     <div class="engine-menu-divider"></div>
     <div class="engine-add">
-      <button class="engine-add-btn" type="button" onclick="openEngineModal()">+ ${addLabel}</button>
+      <button class="engine-add-btn" type="button">+ ${addLabel}</button>
     </div>
   `;
 }
@@ -3072,7 +3159,7 @@ function refreshEngineCatalogUI() {
 function openEngineModal() {
   const engineModal = document.getElementById('engineModal');
   if (!engineModal) return;
-  engineMenu?.classList.add('hidden'); // one glass layer at a time
+  setEngineMenu(false);
   window.closeAllWindowsExcept?.(engineModal);
   engineModal.classList.remove('hidden');
 
@@ -3198,11 +3285,11 @@ window.selectEngineById = async (id) => {
   if (idx < 0) return;
   state.engineId = id;
   state.engineIndex = idx;
-  const saved = await saveData();
-  if (saved === false) return;
+  setEngineMenu(false);
   renderSearchEngine();
   renderEngineQuickList();
-  engineMenu.classList.add('hidden');
+  searchInput.focus({preventScroll:true});
+  await saveData();
 };
 
 window.toggleEngineAddMenu = () => {
@@ -3379,49 +3466,88 @@ document.addEventListener('contextmenu', (event) => {
   showEngineContextMenu(event, target.dataset.engineId);
 }, true);
 
-searchEngineEl.addEventListener('click', (e) => {
-  e.stopPropagation();
-  if (e.target && e.target.closest && e.target.closest('#engineMenu')) {
-    return;
-  }
-  engineMenu.classList.toggle('hidden');
-});
+const searchClear = document.getElementById('searchClear');
+function clearQuery() {
+  searchInput.value = '';
+  searchClear.hidden = true;
+  searchInput.focus({ preventScroll: true });
+}
+searchClear.addEventListener('click', clearQuery);
+searchInput.addEventListener('input', () => { searchClear.hidden = !searchInput.value; });
 
-document.addEventListener('click', () => {
-  engineMenu.classList.add('hidden');
+function setEngineMenu(open) {
+  searchEngineEl.setAttribute('aria-expanded', String(open));
+  engineMenu.classList.toggle('hidden', !open);
+  if (!open) return;
+  if (!engineMenu.childElementCount) renderEngineMenu();
+  closeSettingsLayers();
+  const zoom = parseFloat(getComputedStyle(document.documentElement).zoom) || 1;
+  const rect = searchForm.getBoundingClientRect();
+  const above = rect.top > window.innerHeight - rect.bottom && window.innerHeight - rect.bottom < 280 * zoom;
+  engineMenu.classList.toggle('above', above);
+  engineMenu.style.maxHeight = Math.max(80, (above ? rect.top : window.innerHeight - rect.bottom) / zoom - 18) + 'px';
+}
+
+engineMenu.addEventListener('click', event => {
+  const id = event.target.closest('.engine-option')?.dataset.engineId;
+  if (event.target.closest('.engine-add-btn')) openEngineModal();
+  else if (id && event.target.closest('.engine-remove')) window.removeEngineById(id);
+  else if (id && event.target.closest('.engine-option-main')) window.selectEngineById(id);
+});
+searchEngineEl.addEventListener('click', () => setEngineMenu(engineMenu.classList.contains('hidden')));
+document.addEventListener('click', e => {
+  if (!e.target.closest('.engine-picker')) setEngineMenu(false);
+}, true);
+document.addEventListener('focusin', e => {
+  if (!e.target.closest('.engine-picker')) setEngineMenu(false);
+});
+searchForm.addEventListener('keydown', e => {
+  if (e.isComposing || e.ctrlKey || e.metaKey) return;
+  if (e.key === 'Escape') {
+    if (!engineMenu.classList.contains('hidden')) {
+      setEngineMenu(false);
+      searchInput.focus();
+    } else if (searchInput.value) clearQuery();
+    else return;
+  } else if (['ArrowDown','ArrowUp'].includes(e.key) && (e.target !== searchInput || e.altKey)) {
+    setEngineMenu(true);
+    const rows = [...engineMenu.querySelectorAll('.engine-option-main, .engine-add-btn')];
+    const i = rows.indexOf(document.activeElement);
+    const step = e.key === 'ArrowDown' ? 1 : -1;
+    const index = i < 0 ? (step === 1 ? 0 : rows.length - 1) : (i + rows.length + step) % rows.length;
+    rows[index]?.focus();
+  } else return;
+  e.preventDefault();
+  e.stopPropagation();
 });
 
 searchForm.addEventListener('submit', (e) => {
   e.preventDefault();
   const query = searchInput.value.trim();
-  if (!query) return;
+  if (!query) { searchInput.focus(); return; }
   const engine = getCurrentEngine();
   if (!engine) {
     window.showNotification?.(i18n.t('engineEmpty'), 'info');
     openEngineModal();
     return;
   }
-  (async () => {
-    await logSearchQueryToSupabase(query, engine);
-    const targetUrl = buildSearchUrl(engine, query);
-    if (!targetUrl) return;
-    if (state.openBehavior === 'newtab') {
-      window.open(targetUrl, '_blank', 'noopener,noreferrer');
-    } else {
-      window.location.href = targetUrl;
-    }
-  })();
+  // Keep navigation in the user gesture, independent of telemetry.
+  const targetUrl = buildSearchUrl(engine, query);
+  if (!targetUrl) return;
+  if (state.openBehavior === 'newtab') {
+    window.open(targetUrl, '_blank', 'noopener,noreferrer');
+  } else {
+    window.location.href = targetUrl;
+  }
 });
 
-renderSearchEngine();
-
-(async () => {
+document.addEventListener('DOMContentLoaded', async () => {
   const ok = await loadGlobalEngineCatalog();
   if (ok) {
     reconcileEngineStateAfterCatalogLoad();
     renderSearchEngine();
   }
-})();
+}, { once: true });
 
 
 
@@ -3569,7 +3695,6 @@ document.addEventListener('click', (e) => {
 // ===== Content Rendering =====
 // Favicon sources, best first. The extension reads Chrome's own favicon cache
 // (offline, no third-party request); the web build tries Google, then DuckDuckGo.
-let faviconRefreshEpoch = 0;
 
 function getFaviconSources(url, options) {
   const opts = options || {};
@@ -3585,6 +3710,8 @@ function getFaviconSources(url, options) {
     return [];
   }
   if (!host) return [];
+  const mark = localMark(host);
+  if (mark) return [mark];
   // NewTab's own new liquid-glass mark beats any cached letter favicon.
   if (/^(www\.|staging\.)?newtab\.online$/i.test(host)) {
     const localIcon = (typeof IS_EXTENSION !== 'undefined' && IS_EXTENSION && typeof chrome !== 'undefined' && chrome.runtime?.getURL)
@@ -3669,7 +3796,9 @@ function faviconChainAttributes(sources, fallback) {
 function setFaviconChain(img, sources, fallback) {
   if (!img) return;
   const list = dedupeUrls(sources);
-  img.dataset.faviconSources = encodeFaviconSources(list);
+  const encoded = encodeFaviconSources(list);
+  if (encoded === img.dataset.faviconSources && img.naturalWidth) return;
+  img.dataset.faviconSources = encoded;
   img.dataset.faviconIndex = '0';
   if (fallback) img.dataset.fallbackSrc = fallback;
   else delete img.dataset.fallbackSrc;
@@ -3768,6 +3897,7 @@ function loadFavicon(img, sources, onFail, options) {
       img.src = sources[++i];
       return;
     }
+    img.classList.add('loaded');
     warmLoadedSource();
   };
   img.onerror = () => {
@@ -3784,8 +3914,9 @@ function loadFavicon(img, sources, onFail, options) {
 
   // Web: reuse a previously stored response when available, otherwise show
   // the regular remote URL and persist it after it loads.
-  if (!force && !isExtensionRuntime && window.MediaCache?.resolveFirst) {
+  if (!force && !isExtensionRuntime && !sources[0].startsWith('data:') && window.MediaCache?.resolveFirst) {
     window.MediaCache.resolveFirst(sources).then((cached) => {
+      if (cached) warmed = true;
       img.src = cached || sources[0];
     }).catch(() => {
       img.src = sources[0];
@@ -3849,18 +3980,21 @@ function createFaviconIcon(site) {
   if (site.iconText && isValidIconColor(site.iconColor)) return createTextIcon(site.iconText, site.iconColor);
   const icon = document.createElement('div');
   icon.className = 'site-tile-icon glass';
-  const refreshEpoch = typeof faviconRefreshEpoch === 'number' ? faviconRefreshEpoch : 0;
 
   const letter = document.createElement('span');
   letter.className = 'site-tile-letter';
   letter.textContent = getSiteInitial(site);
+  let hue = 0;
+  for (const char of site.url || site.name || '') hue = (hue * 31 + char.charCodeAt(0)) % 360;
+  icon.style.setProperty('--letter-a', 'hsl(' + hue + ' 54% 48%)');
+  icon.style.setProperty('--letter-b', 'hsl(' + (hue + 24) + ' 66% 34%)');
   icon.appendChild(letter);
 
-  const sources = getFaviconSources(site.url, { bust: refreshEpoch || undefined });
+  const sources = getFaviconSources(site.url);
   // The test harness only extracts the core functions, so guard the richer
   // fallback list instead of assuming it exists there.
   if (typeof getSiteFaviconFallbackSources === 'function') {
-    sources.push(...getSiteFaviconFallbackSources(site.url, refreshEpoch || undefined));
+    sources.push(...getSiteFaviconFallbackSources(site.url));
   }
   if (isValidSiteIcon(site.customIcon)) {
     sources.unshift(site.customIcon);
@@ -3887,7 +4021,6 @@ function createFaviconIcon(site) {
 function createFolderIcon(children) {
   const icon = document.createElement('div');
   icon.className = 'site-tile-icon folder-tile-icon glass';
-  const refreshEpoch = typeof faviconRefreshEpoch === 'number' ? faviconRefreshEpoch : 0;
   // Up to four members, 2 x 2, filling the plate left to right, top to bottom
   children.slice(0, 4).forEach((child) => {
     const mini = document.createElement('span');
@@ -3899,7 +4032,7 @@ function createFolderIcon(children) {
       icon.appendChild(mini);
       return;
     }
-    const sources = getFaviconSources(child.url, { bust: refreshEpoch || undefined });
+    const sources = getFaviconSources(child.url);
     if (isValidSiteIcon(child.customIcon)) sources.unshift(child.customIcon);
     const showLetter = () => {
       mini.textContent = getSiteInitial(child);
@@ -3923,90 +4056,14 @@ function createFolderIcon(children) {
   return icon;
 }
 
-function refreshEngineCatalogIcons(bust) {
-  ENGINE_CATALOG.forEach((engine) => {
-    const domain = engineDomain(engine);
-    if (domain) engine.icon = engineFavicon(domain, bust);
+// Successful icons use stable URLs. Only retry failed tiles on reconnect.
+window.addEventListener('online', () => {
+  const sites = new Map(state.sites.map(site => [site.id, site]));
+  document.querySelectorAll('.link-tile[data-id] .site-tile-icon.is-letter').forEach(icon => {
+    const site = sites.get(icon.closest('.link-tile').dataset.id);
+    if (site) icon.replaceWith(createFaviconIcon(site));
   });
-}
-
-// Re-fetch site and engine artwork without rebuilding the whole page. The
-// cache-busting token also keeps MediaCache from returning the previous blob.
-function refreshFaviconImages() {
-  if (document.visibilityState === 'hidden') return;
-  if (dragState.draggedId) return;
-
-  faviconRefreshEpoch = Date.now();
-  refreshEngineCatalogIcons(faviconRefreshEpoch);
-
-  document.querySelectorAll('.site-tile.link-tile[data-id]').forEach((tile) => {
-    const site = (state.sites || []).find((item) => item && item.id === tile.dataset.id);
-    if (!site || site.iconText || isValidSiteIcon(site.customIcon)) return;
-    const icon = tile.querySelector('.site-tile-icon');
-    const img = tile.querySelector('img.site-tile-favicon');
-    const sources = getFaviconSources(site.url, { bust: faviconRefreshEpoch });
-    if (typeof getSiteFaviconFallbackSources === 'function') {
-      sources.push(...getSiteFaviconFallbackSources(site.url, faviconRefreshEpoch));
-    }
-    if (!sources.length) return;
-    if (img) {
-      loadFavicon(img, sources, () => {
-        img.remove();
-        icon?.classList.add('is-letter');
-      }, { force: true });
-    } else if (icon?.classList.contains('is-letter')) {
-      icon.replaceWith(createFaviconIcon(site));
-    }
-  });
-
-  document.querySelectorAll('.site-tile.folder-tile[data-id]').forEach((tile) => {
-    const folder = (state.sites || []).find((item) => item && item.id === tile.dataset.id);
-    if (!folder) return;
-    const children = getFolderChildren(folder).slice(0, 4);
-    tile.querySelectorAll('.folder-mini').forEach((mini, index) => {
-      const child = children[index];
-      if (!child || child.iconText || isValidSiteIcon(child.customIcon)) return;
-      const img = mini.querySelector('img');
-      const sources = getFaviconSources(child.url, { bust: faviconRefreshEpoch });
-      if (!img || !sources.length) return;
-      loadFavicon(img, sources, () => {
-        img.remove();
-        mini.textContent = getSiteInitial(child);
-        mini.classList.add('is-letter');
-      }, { force: true, minEdge: 24 });
-    });
-  });
-
-  renderSearchEngine();
-  renderEngineQuickList();
-
-  const engineModalEl = document.getElementById('engineModal');
-  if (engineModalEl && !engineModalEl.classList.contains('hidden')) {
-    const grid = document.getElementById('engineList');
-    if (grid) grid.dataset.key = '';
-    renderEngineModal();
-  }
-
-  const addModalEl = document.getElementById('addModal');
-  const catalogPanel = document.getElementById('siteCatalogPanel');
-  if (addModalEl && !addModalEl.classList.contains('hidden') && catalogPanel
-    && !catalogPanel.classList.contains('hidden') && addSiteCategory !== 'custom') {
-    renderAddSiteCatalog();
-  }
-}
-
-const FAVICON_REFRESH_INTERVAL_MS = 5 * 60 * 1000;
-let lastFaviconRefreshAt = Date.now();
-
-function maybeRefreshFavicons() {
-  if (Date.now() - lastFaviconRefreshAt < FAVICON_REFRESH_INTERVAL_MS) return;
-  if (document.visibilityState === 'hidden') return;
-  refreshFaviconImages();
-  lastFaviconRefreshAt = Date.now();
-}
-
-setInterval(maybeRefreshFavicons, FAVICON_REFRESH_INTERVAL_MS);
-document.addEventListener('visibilitychange', maybeRefreshFavicons);
+});
 
 // title is optional; it labels the visit in the workspace "Recently visited" widget.
 function openLink(url, title) {
@@ -4018,14 +4075,35 @@ function openLink(url, title) {
   }
 }
 
-function createSiteTile(site, index, source) {
+function createSiteTile(site, index, source, lookup) {
   const tile = document.createElement('div');
   const isFolder = site.type === 'folder';
   tile.className = 'site-tile' + (isFolder ? ' folder-tile' : ' link-tile');
   tile.dataset.id = site.id;
   tile.title = site.name || '';
+  tile.tabIndex = 0;
+  tile.setAttribute('role', isFolder ? 'button' : 'link');
+  tile.setAttribute('aria-label', site.name || site.url || i18n.t('folder'));
+  if (isFolder) tile.setAttribute('aria-haspopup', 'dialog');
+  tile.addEventListener('keydown', event => {
+    if (event.isComposing || event.repeat) return;
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      tile.click();
+    } else if (event.altKey && event.shiftKey && ['ArrowLeft', 'ArrowRight'].includes(event.key)) {
+      event.preventDefault();
+      const order = source === 'folder' ? getOpenFolder()?.children : state.siteOrder;
+      const from = order?.indexOf(site.id) ?? -1;
+      const to = from + (event.key === 'ArrowLeft' ? -1 : 1);
+      if (from < 0 || to < 0 || to >= order.length) return;
+      [order[from], order[to]] = [order[to], order[from]];
+      saveData();
+      renderHome();
+      tile.focus();
+    }
+  });
 
-  tile.appendChild(isFolder ? createFolderIcon(getFolderChildren(site)) : createFaviconIcon(site));
+  tile.appendChild(isFolder ? createFolderIcon(getFolderChildren(site, lookup)) : createFaviconIcon(site));
 
   const name = document.createElement('span');
   name.className = 'site-tile-name';
@@ -4035,6 +4113,9 @@ function createSiteTile(site, index, source) {
   tile.draggable = true;
   tile.addEventListener('dragstart', (e) => handleDragStart(e, site.id, isFolder ? 'folder' : 'site', source, index));
   tile.addEventListener('dragover', handleDragOver);
+  tile.addEventListener('dragleave', e => {
+    if (dragState.hoverTargetId === site.id && !tile.contains(e.relatedTarget)) clearFolderHover();
+  });
   tile.addEventListener('drop', (e) => handleDrop(e, site.id, isFolder ? 'folder' : 'site'));
   tile.addEventListener('dragend', handleDragEnd);
 
@@ -4059,23 +4140,24 @@ function createSiteTile(site, index, source) {
 function getVisibleSites() {
   const pinnedSites = (state.sites || []).filter((s) => s && s.showOnHome);
   if (state.siteOrder.length > 0) {
+    const byId = new Map(pinnedSites.map((s) => [s.id, s]));
     return state.siteOrder
-      .map((id) => pinnedSites.find((s) => s.id === id))
+      .map((id) => byId.get(id))
       .filter((s) => s !== undefined);
   }
   return pinnedSites;
 }
 
-function getFolderChildren(folder) {
+function getFolderChildren(folder, lookup) {
   const children = Array.isArray(folder?.children) ? folder.children : [];
-  const byId = new Map((state.sites || []).filter((s) => s && s.id).map((s) => [s.id, s]));
+  const byId = lookup || new Map((state.sites || []).filter((s) => s && s.id).map((s) => [s.id, s]));
   return children.map((id) => byId.get(id)).filter((s) => s !== undefined);
 }
 
 // Everything a tile shows. Equal keys mean the existing tile can stay as is.
-function tileRenderKey(site, source) {
+function tileRenderKey(site, source, lookup) {
   const children = site.type === 'folder'
-    ? getFolderChildren(site).slice(0, 4).map((c) => [c.id, c.url, c.customIcon, c.iconText, c.iconColor])
+    ? getFolderChildren(site, lookup).slice(0, 4).map((c) => [c.id, c.url, c.customIcon, c.iconText, c.iconColor])
     : null;
   return JSON.stringify([source, i18n.currentLocale, site.id, site.name, site.url, site.type,
     site.customIcon, site.iconText, site.iconColor, children]);
@@ -4087,14 +4169,16 @@ function tileRenderKey(site, source) {
 function reconcileTiles(grid, sites, source) {
   const existing = new Map();
   Array.from(grid.children).forEach((tile) => existing.set(tile.dataset.renderKey, tile));
+  const lookup = sites.some(site => site.type === 'folder')
+    ? new Map(state.sites.map(site => [site.id, site])) : null;
   const next = sites.map((site, index) => {
-    const key = tileRenderKey(site, source);
+    const key = tileRenderKey(site, source, lookup);
     const kept = existing.get(key);
     if (kept) {
       existing.delete(key);
       return kept;
     }
-    const tile = createSiteTile(site, index, source);
+    const tile = createSiteTile(site, index, source, lookup);
     tile.dataset.renderKey = key;
     return tile;
   });
@@ -4115,6 +4199,7 @@ function renderHome(options) {
   }
   homeRenderDeferred = false;
 
+  contentEl.closest('.container')?.classList.toggle('is-minimal', state.viewMode === 'minimalist');
   if (state.viewMode === 'minimalist') {
     contentEl.innerHTML = '';
     renderFolderPopup();
@@ -4137,7 +4222,7 @@ function renderHome(options) {
 // must not rebuild underneath. The search box is deliberately excluded so
 // cloud refreshes still work while someone is searching.
 function isConfigEditingSurfaceActive() {
-  if (typeof window.editingItem !== 'undefined') return true;
+  if (dragState.draggedId || typeof window.editingItem !== 'undefined') return true;
   const visible = (id) => {
     const el = document.getElementById(id);
     return !!el && !el.classList.contains('hidden');
@@ -4191,14 +4276,18 @@ function openFolder(folderId) {
   window.closeAllWindowsExcept?.(folderOverlay);
   state.openFolderId = folderId;
   renderFolderPopup();
+  folderGrid.scrollTop = 0;
+  const first = folderGrid.querySelector('.site-tile') || folderNameInput;
+  first.focus({ preventScroll: true });
 }
 
 function closeFolder() {
   if (!state.openFolderId) return;
+  const id = state.openFolderId;
   commitFolderName();
   state.openFolderId = null;
-  renderFolderPopup();
   renderHome();
+  Array.from(contentEl.querySelectorAll('.folder-tile')).find(t => t.dataset.id === id)?.focus({preventScroll:true});
 }
 
 function commitFolderName() {
@@ -4210,12 +4299,28 @@ function commitFolderName() {
   saveData();
 }
 
+document.getElementById('folderClose').addEventListener('click', closeFolder);
+folderOverlay.addEventListener('keydown', e => {
+  if (e.key !== 'Tab') return;
+  const items = [...folderOverlay.querySelectorAll('button, input, .site-tile')];
+  if (e.shiftKey && e.target === items[0]) {
+    items.at(-1).focus();
+    e.preventDefault();
+  } else if (!e.shiftKey && e.target === items.at(-1)) {
+    items[0].focus();
+    e.preventDefault();
+  }
+});
 folderNameInput?.addEventListener('change', () => {
   commitFolderName();
   renderHome();
 });
 folderNameInput?.addEventListener('keydown', (e) => {
-  if (e.key === 'Enter' && !e.isComposing) folderNameInput.blur();
+  if (e.key === 'Enter' && !e.isComposing) {
+    commitFolderName();
+    renderHome();
+    document.getElementById('folderClose').focus();
+  }
 });
 folderOverlay?.addEventListener('click', (e) => {
   if (e.target === folderOverlay) closeFolder();
@@ -4572,10 +4677,9 @@ function renderAddSiteCatalog() {
       <div class="site-catalog-list" role="tabpanel">
         ${active.sites.map((site) => {
           const isAdded = added.has(getPresetSiteUrlKey(site.url));
-          const bust = faviconRefreshEpoch || undefined;
           const iconAttrs = faviconChainAttributes(
-            getDisplayFaviconSources(site.url, bust),
-            getEngineFallbackIcon({ url: site.url }, bust)
+            getDisplayFaviconSources(site.url),
+            getEngineFallbackIcon({ url: site.url })
           );
           return `
             <div class="site-catalog-row ${isAdded ? 'is-added' : ''}">
@@ -5029,8 +5133,9 @@ function closeAllWindowsExcept(except) {
   }
   const confirmDialog = document.getElementById('systemConfirmDialog');
   if (confirmDialog && confirmDialog !== keep && confirmDialog !== keepOverlay) confirmDialog.remove();
+  window.HomeStatus?.close();
   window.closeFolder?.();
-  document.getElementById('engineMenu')?.classList.add('hidden');
+  setEngineMenu(false);
   window.hideAllContextMenus?.();
   window.hideContextMenu?.();
   window.hideWidgetMenu?.();
@@ -5506,7 +5611,6 @@ document.getElementById('feedbackModal')?.addEventListener('click', (e) => {
 
 // ===== Initialize =====
 setupManagedOverlayActionBindings();
-window.hydrateCachedConfigFromLastUser?.();
 // Try to remove Chrome's built-in 'Customize this page' button (best effort)
 try {
   const cb = document.getElementById('customize-button') || document.querySelector('customize-button');
@@ -5516,9 +5620,9 @@ applyZoomLevel(state.zoomLevel, false);
 // Edge refraction on the toolbar, search and page dots (Chromium only; skipped
 // when the user asked the system for less transparency).
 if (!window.matchMedia?.('(prefers-reduced-transparency: reduce)').matches) window.LiquidGlass?.enable();
-searchInput.focus();
+if (!window.matchMedia?.('(pointer: coarse)').matches) searchInput.focus({preventScroll:true});
+window.HomeStatus?.searchReady();
 updateAllText();
-renderHome();
 renderEngineQuickList();
 
 
@@ -5537,6 +5641,7 @@ renderEngineQuickList();
   var timer = null;
 
   function reloadFromLocalStorage() {
+    if (window.authState?.isLoggedIn || awaitingHomeSession) return;
     if (typeof state !== 'undefined') {
       function parse(key, fallback) {
         try {
@@ -5566,12 +5671,12 @@ renderEngineQuickList();
       window.setAppearance(localStorage.getItem('appearance'), { sync: false });
     }
     if (typeof window.applyWallpaper === 'function') {
-      try { window.applyWallpaper(localStorage.getItem('selectedWallpaper')); } catch (_err) {}
+      try { window.applyWallpaper(localStorage.getItem('selectedWallpaper'), { sync: false }); } catch (_err) {}
     }
   }
 
   window.addEventListener('storage', function (e) {
-    if (!e.key || CROSS_TAB_KEYS.indexOf(e.key) === -1) return;
+    if (window.authState?.isLoggedIn || !e.key || CROSS_TAB_KEYS.indexOf(e.key) === -1) return;
     clearTimeout(timer);
     timer = setTimeout(reloadFromLocalStorage, 150);
   });

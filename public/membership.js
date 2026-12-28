@@ -46,7 +46,7 @@ const MEMBERSHIP_CONFIG = {
 window.MEMBERSHIP_CONFIG = MEMBERSHIP_CONFIG;
 
 // Initialize membership from profile
-async function initializeMembership() {
+async function initializeMembership(profile) {
     if (!window.authState || !window.authState.isLoggedIn) {
         membershipState.tier = 1;
         membershipState.status = 'inactive';
@@ -58,11 +58,13 @@ async function initializeMembership() {
 
     try {
         const prevTier = membershipState.tier;
-        const { data, error } = await supabase
+        const uid = window.authState.user.id;
+        const { data } = profile ? { data: profile } : await supabase
             .from('profiles')
             .select('membership_tier, subscription_status, subscription_end_date, stripe_customer_id')
-            .eq('id', window.authState.user.id)
+            .eq('id', uid)
             .single();
+        if (window.authState.user?.id !== uid) return;
 
         if (data) {
             membershipState.tier = data.membership_tier || 1;
@@ -73,7 +75,7 @@ async function initializeMembership() {
             updateMembershipUI();
 
             // If tier changed (e.g. upgrade completed) reload user data so premium settings load/clear correctly.
-            if (membershipState.tier !== prevTier) {
+            if (!profile && membershipState.tier !== prevTier) {
                 try {
                     await window.loadUserData?.({ force: true });
                 } catch (err) {
@@ -363,8 +365,4 @@ window.showUpgradeModal = showUpgradeModal;
 window.closeUpgradeModal = closeUpgradeModal;
 window.handleUpgrade = handleUpgrade;
 
-// Initialize on load
-document.addEventListener('DOMContentLoaded', () => {
-    // Wait for auth to initialize first
-    setTimeout(initializeMembership, 1000);
-});
+// Account initialization is coordinated by auth.js.

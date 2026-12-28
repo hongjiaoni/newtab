@@ -48,6 +48,15 @@ describe('extension index.html transform', () => {
     expect(ch).toBeGreaterThan(sc);
   });
 
+  test('keeps cloud initialization off the parser path and defers checkout until requested', () => {
+    expect(out).toContain('<script defer src="vendor/supabase.min.js">');
+    expect(out).toContain('<meta name="paddle-sdk" content="vendor/paddle.min.js">');
+    expect(out).not.toContain('<script src="vendor/paddle.min.js">');
+    const store = out.indexOf('<script src="home-store.js">');
+    expect(store).toBeGreaterThan(0);
+    expect(store).toBeLessThan(out.indexOf('<script src="data-sync.js">'));
+  });
+
   test('keeps the paddle inline checkout container', () => {
     expect(out).toContain('paddle-checkout-container');
     expect(out).toContain('paddle-inline-root');

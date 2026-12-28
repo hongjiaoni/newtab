@@ -1,183 +1,6 @@
 import { describe, expect, test } from 'vitest';
-import fs from 'node:fs';
-import path from 'node:path';
-import vm from 'node:vm';
-import { fileURLToPath } from 'node:url';
-
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-
-function createLocalStorage() {
-  const store = new Map();
-  return {
-    getItem(key) {
-      return store.has(key) ? store.get(key) : null;
-    },
-    setItem(key, value) {
-      store.set(key, String(value));
-    },
-    removeItem(key) {
-      store.delete(key);
-    },
-    clear() {
-      store.clear();
-    }
-  };
-}
-
-function createSupabaseMock(options = {}) {
-  const calls = [];
-  const missingTables = new Set(options.missingTables || []);
-  const readResults = options.readResults || {};
-  // { table: error } -> the first insert into that table fails with this error
-  const failFirstInsert = { ...(options.failFirstInsert || {}) };
-
-  const resultFor = (table) => {
-    if (Object.prototype.hasOwnProperty.call(readResults, table)) {
-      return { data: readResults[table], error: null };
-    }
-    if (missingTables.has(table)) {
-      return { data: null, error: { code: '42P01', message: `relation "${table}" does not exist` } };
-    }
-    return { data: null, error: null };
-  };
-
-  const makeBuilder = (table) => {
-    const builder = {
-      table,
-      select(columns) {
-        calls.push({ op: 'select', table, columns });
-        return builder;
-      },
-      eq(column, value) {
-        calls.push({ op: 'eq', table, column, value });
-        return builder;
-      },
-      single() {
-        calls.push({ op: 'single', table });
-        return Promise.resolve(resultFor(table));
-      },
-      upsert(rows, opts) {
-        calls.push({ op: 'upsert', table, rows, opts });
-        return Promise.resolve(resultFor(table));
-      },
-      insert(rows) {
-        calls.push({ op: 'insert', table, rows });
-        if (failFirstInsert[table]) {
-          const error = failFirstInsert[table];
-          delete failFirstInsert[table];
-          return Promise.resolve({ data: null, error });
-        }
-        return Promise.resolve(resultFor(table));
-      },
-      delete() {
-        calls.push({ op: 'delete', table });
-        return builder;
-      },
-      then(resolve, reject) {
-        return Promise.resolve(resultFor(table)).then(resolve, reject);
-      }
-    };
-    return builder;
-  };
-
-  return {
-    calls,
-    rpc(name, payload) {
-      calls.push({ op: 'rpc', name, payload });
-      return Promise.resolve({
-        data: null,
-        error: options.rpcError || { code: '42883', message: 'function sync_home_config(jsonb) does not exist' }
-      });
-    },
-    from(table) {
-      return makeBuilder(table);
-    }
-  };
-}
-
-function loadDataSync(options = {}) {
-  const localStorage = createLocalStorage();
-  const supabase = createSupabaseMock(options.supabase || {});
-  const notifications = [];
-  const context = {
-    console,
-    setInterval: () => 1,
-    clearTimeout,
-    setTimeout,
-    Date,
-    Math,
-    Promise,
-    JSON,
-    String,
-    Number,
-    Map,
-    Object,
-    Array,
-    RegExp,
-    localStorage,
-    navigator: { onLine: true },
-    document: {
-      hidden: false,
-      addEventListener() {},
-      body: {
-        classList: {
-          contains(value) {
-            return value === 'light';
-          }
-        }
-      }
-    },
-    i18n: { currentLocale: 'zh', t: (key) => key },
-    state: {
-      viewMode: 'general',
-      engineIndex: 0,
-      engineId: 'google',
-      enabledEngineIds: ['google'],
-      dateFormatIndex: 0,
-      timeFormat: '24h',
-      sites: [
-        { id: 'default-0', name: 'GitHub', url: 'https://github.com', tags: ['dev'], showOnHome: true, customIcon: 'data:image/png;base64,AAAA' }
-      ],
-      tags: ['dev'],
-      tagOrder: ['dev'],
-      siteOrder: ['default-0']
-    },
-    supabase,
-    window: {
-      supabase,
-        authState: { isLoggedIn: true, user: { id: '11111111-1111-4111-8111-111111111111' } },
-      appearance: 'dark',
-      appliedAppearance: [],
-      getWorkbenchSyncPayload() {
-        return { widgets: ['notes'], agent: { projects: [{ id: 'a', name: 'A', chats: [] }] } };
-      },
-      getAppearance() {
-        return this.appearance;
-      },
-      setAppearance(mode, opts) {
-        this.appliedAppearance.push({ mode, opts });
-      },
-      wallpaperState: { selectedWallpaper: '#123456' },
-      showNotification(message, type) {
-        notifications.push({ message, type });
-      },
-      addEventListener() {},
-      renderHome() {},
-      renderSearchEngine() {},
-      updateTime() {}
-    }
-  };
-  context.globalThis = context;
-  context.window.window = context.window;
-  context.window.localStorage = localStorage;
-  context.window.document = context.document;
-
-  vm.createContext(context);
-  const source = fs.readFileSync(path.join(__dirname, '..', 'public', 'data-sync.js'), 'utf8');
-  vm.runInContext(source, context, { filename: 'public/data-sync.js' });
-
-  return { context, supabase, localStorage, notifications };
-}
+import { IDBFactory } from 'fake-indexeddb';
+import { loadDataSync } from './home-client.js';
 
 async function testHomeSaveFallsBackAndNormalizesSiteIds() {
   const { context, supabase, notifications } = loadDataSync();
@@ -223,7 +46,7 @@ async function testLegacyColorModeMapsToAppearance() {
   context.localStorage.setItem('lastAuthUid', uid);
   context.localStorage.setItem('user_home_config_' + uid, JSON.stringify({ settings: { appearance: 'light' } }));
 
-  context.window.hydrateCachedConfigFromLastUser();
+  await context.window.hydrateCachedConfigFromLastUser();
 
   expect(context.window.appliedAppearance).toEqual([{ mode: 'light', opts: { sync: false } }]);
 }
@@ -344,6 +167,193 @@ async function testRemoteConflictWinsAndSkipsLocalWrite() {
   expect(notifications.some((item) => item.type === 'info')).toBe(true);
   expect(supabase.calls.some((call) => call.op === 'rpc' || call.op === 'upsert')).toBe(false);
 }
+
+function modernHome(revision = 1, siteName = 'GitHub') {
+  const rows = makeRemoteReads({ siteName });
+  return {
+    revision, settingsRow: rows.user_home_settings, sitesRows: rows.user_sites,
+    tagsRows: [], siteTagsRows: [], siteOrderRows: rows.user_site_order, tagOrderRows: []
+  };
+}
+
+describe('durable home sync', () => {
+  test('migrates pending legacy data once and restores only the verified account', async () => {
+    const indexedDB = new IDBFactory();
+    const { context, localStorage } = loadDataSync({ indexedDB });
+    const uid = context.window.authState.user.id;
+    applyTestState(context, 'Offline');
+    localStorage.setItem('user_home_config_' + uid, JSON.stringify({
+      ...context.buildCurrentHomePayload(), _pendingId: 'legacy'
+    }));
+    localStorage.setItem('lastAuthUid', uid);
+    context.window.authState.isLoggedIn = false;
+    expect(await context.window.hydrateCachedConfigFromLastUser()).toBe(false);
+    const next = loadDataSync({ indexedDB, localStorage }).context;
+    expect(await next.window.hydrateCachedConfigFromLastUser()).toBe(true);
+    expect(next.state.sites[0].name).toBe('Offline');
+    expect((await next.window.HomeStore.read(uid)).pendingId).toBeTruthy();
+    expect(localStorage.getItem('user_home_config_' + uid)).toBeNull();
+    expect((await next.window.HomeStore.read('other')).home).toBeNull();
+  });
+
+  test('coalesces concurrent loads and skips all table reads for an unchanged revision', async () => {
+    const {context, supabase} = loadDataSync({ indexedDB: new IDBFactory(), supabase: {
+      rpc: (_, args) => ({data: args.p_revision ? {unchanged:true,revision:1} : modernHome()})
+    } });
+    const load = () => context.window.loadUserData({force:true,skipLocalHydration:true});
+    await Promise.all([load(), load(), load()]);
+    await load();
+    expect(supabase.calls.map(c => c.name)).toEqual(['read_home_v2','read_home_v2']);
+    expect(supabase.calls[1].payload.p_revision).toBe(1);
+  });
+
+  test('a failed sites read keeps the last complete snapshot and does not retry other column sets', async () => {
+    const errors = {};
+    const reads = makeRemoteReads();
+    const { context, supabase } = loadDataSync({ indexedDB: new IDBFactory(), supabase: {
+      readResults: reads, readErrors: errors
+    } });
+    await context.window.loadUserData();
+    const uid = context.window.authState.user.id;
+    errors.user_sites = {code:'503',message:'unavailable'};
+    reads.user_home_settings.updated_at = '2026-11-15T00:00:00Z';
+    await context.window.loadUserData({force:true});
+    expect((await context.window.HomeStore.read(uid)).home.sites[0].name).toBe('GitHub');
+    expect(supabase.calls.filter(c => c.op === 'select' && c.table === 'user_sites')).toHaveLength(2);
+    delete errors.user_sites;
+    reads.user_sites = [];
+    reads.user_site_order = [];
+    await context.window.loadUserData({force:true});
+    expect(context.state.sites).toHaveLength(0);
+  });
+
+  test('legacy warm refresh reads only the version', async () => {
+    const { context, supabase } = loadDataSync({supabase:{readResults:makeRemoteReads()}});
+    await context.window.loadUserData();
+    supabase.calls.length = 0;
+    await context.window.loadUserData({force:true});
+    expect(supabase.calls.filter(c => c.op === 'select')).toEqual([
+      { op:'select', table:'user_home_settings', columns:'updated_at' }
+    ]);
+  });
+
+  test('sends one changed site, retries the same edit after reload, and does not fall back on errors', async () => {
+    const indexedDB = new IDBFactory();
+    const first = loadDataSync({ indexedDB, supabase:{ rpc: name =>
+      name === 'read_home_v2' ? {data:modernHome()} : {error:{code:'503'}} } });
+    await first.context.window.loadUserData();
+    first.context.state.sites[0].name = 'Offline';
+    expect(await first.context.window.saveUserDataToBackend()).toBe(false);
+    const upload = first.supabase.calls.at(-1);
+    expect(upload.name).toBe('patch_home_v2');
+    expect(Object.keys(upload.payload.p_patch)).toEqual(['sites']);
+    expect(upload.payload.p_patch.sites[0].name).toBe('Offline');
+    const next = loadDataSync({ indexedDB, supabase:{rpc: () => ({data:{ revision:2, updatedAt:'2026-11-15T00:00:00Z' }})} });
+    await next.context.window.loadUserData();
+    expect(next.supabase.calls).toEqual([upload]);
+    expect(next.context.state.sites[0].name).toBe('Offline');
+    const record = await next.context.window.HomeStore.read(next.context.window.authState.user.id);
+    expect(record.pendingId).toBeNull();
+    expect(record.revision).toBe(2);
+  });
+
+  test('an earlier acknowledgement cannot clear a newer edit', async () => {
+    let ack;
+    let started;
+    const ready = new Promise(resolve => { started = resolve; });
+    const { context, supabase } = loadDataSync({ indexedDB:new IDBFactory(), supabase:{rpc: name => {
+      if (name === 'read_home_v2') return {data:modernHome()};
+      return new Promise(resolve => { ack = resolve; started(); });
+    }} });
+    await context.window.loadUserData();
+    context.state.sites[0].name = 'One';
+    const first = context.window.saveUserDataToBackend();
+    await ready;
+    context.navigator.onLine = false;
+    context.state.sites[0].name = 'Two';
+    await context.window.saveUserDataToBackend();
+    ack({data:{revision:2,updatedAt:'2026-11-15T00:00:00Z'}});
+    await first;
+    const latest = await context.window.HomeStore.read(context.window.authState.user.id);
+    expect(latest.pendingId).toBeTruthy();
+    expect(latest.home.sites[0].name).toBe('Two');
+    expect(latest.base.sites[0].name).toBe('One');
+    expect(supabase.calls).toHaveLength(2);
+  });
+
+  test('a settings-only cache never enables uploads of guest sites', async () => {
+    const {context, localStorage, supabase} = loadDataSync({indexedDB: new IDBFactory()});
+    const uid = context.window.authState.user.id;
+    localStorage.setItem('user_home_config_' + uid, JSON.stringify({settings: {appearance: 'light'}}));
+    expect(await context.window.hydrateCachedConfigFromLastUser()).toBe(false);
+    expect(await context.window.saveUserDataToBackend()).toBe(false);
+    expect(supabase.calls).toEqual([]);
+  });
+
+  test('consecutive edits in the same tab do not conflict without IndexedDB', async () => {
+    const {context} = loadDataSync({supabase: {rpc: () => ({data: modernHome()})}});
+    await context.window.loadUserData();
+    context.navigator.onLine = false;
+    const saves = ['One', 'Two', 'Three'].map(name => {
+      context.state.sites[0].name = name;
+      return context.window.saveUserDataToBackend();
+    });
+    await Promise.all(saves);
+    const result = await context.window.HomeStore.read(context.window.authState.user.id);
+    expect(result.home.sites[0].name).toBe('Three');
+    expect(result.conflict).toBeNull();
+  });
+
+  test('a stale tab preserves both the newer snapshot and its own conflicting edit', async () => {
+    const options = { indexedDB: new IDBFactory(), supabase: { rpc: () => ({data:modernHome()}) } };
+    const a = loadDataSync(options).context;
+    const b = loadDataSync(options).context;
+    await a.window.loadUserData();
+    await b.window.hydrateCachedConfigFromLastUser();
+    a.navigator.onLine = b.navigator.onLine = false;
+    a.state.sites[0].name = 'From A';
+    await a.window.saveUserDataToBackend();
+    b.state.sites[0].name = 'From B';
+    await b.window.saveUserDataToBackend();
+    const record = await a.window.HomeStore.read(a.window.authState.user.id);
+    expect(record.home.sites[0].name).toBe('From A');
+    expect(record.conflict.sites[0].name).toBe('From B');
+    expect(record.pendingId).toBeTruthy();
+  });
+
+  test('an account switch ignores a late snapshot', async () => {
+    let respond;
+    let started;
+    const ready = new Promise(resolve => { started = resolve; });
+    const { context } = loadDataSync({ indexedDB: new IDBFactory(), supabase: {
+      rpc: () => new Promise(resolve => { respond = resolve; started(); })
+    } });
+    const load = context.window.loadUserData();
+    await ready;
+    context.window.resetHomeSync();
+    context.window.authState.user = {id:'next-account'};
+    context.state.sites = [];
+    respond({data:modernHome()});
+    await load;
+    expect(context.state.sites).toEqual([]);
+    expect((await context.window.HomeStore.read('next-account')).home).toBeNull();
+  });
+
+  test('a stale server revision retains a recoverable local copy', async () => {
+    let revision = 1;
+    const {context} = loadDataSync({ indexedDB:new IDBFactory(), supabase:{rpc: name => ({
+      data:name === 'read_home_v2' ? modernHome(revision, 'Remote') : {conflict:true}
+    })} });
+    await context.window.loadUserData();
+    revision = 2;
+    context.state.sites[0].name = 'Mine';
+    expect(await context.window.saveUserDataToBackend()).toBe(false);
+    const record = await context.window.HomeStore.read(context.window.authState.user.id);
+    expect(record.conflict.sites[0].name).toBe('Mine');
+    expect(record.home.sites[0].name).toBe('Remote');
+    expect(record.pendingId).toBeNull();
+  });
+});
 
 describe('data sync fallback', () => {
   test('sends site icons, appearance and a chat-free workbench', testPayloadCarriesIconsAppearanceAndChatFreeWorkbench);

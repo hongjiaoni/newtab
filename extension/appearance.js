@@ -2,7 +2,15 @@
 // Loaded in <head> so html[data-appearance] and the accent are set before first paint.
 // 'auto' leaves data-appearance unset and tokens.css follows the system.
 // body.dark / body.light are kept in sync for rules and code that still read them.
+// Share the initial scale with the runtime settings control so the first
+// paint already uses the saved dimensions.
+const ZOOM_FACTORS = { '100': 0.9, '125': 1.125, '150': 1.35 };
 (function () {
+  let zoom;
+  try { zoom = localStorage.getItem('zoomLevel'); } catch {}
+  const scale = Object.hasOwn(ZOOM_FACTORS, zoom) ? ZOOM_FACTORS[zoom] : ZOOM_FACTORS['100'];
+  document.documentElement.style.zoom = String(scale);
+  document.documentElement.style.setProperty('--app-zoom', String(scale));
   const KEY = 'appearance';
   const MODES = ['light', 'dark', 'auto'];
   const media = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
