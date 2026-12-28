@@ -3,13 +3,10 @@
 let syncDebounceTimer = null;
 const SYNC_DEBOUNCE_MS = 500;
 const USER_DATA_REFRESH_MS = 20 * 1000;
-const PENDING_SYNC_MAX_AGE_MS = 2 * 60 * 1000;
-const HOME_CONFIG_KEY_PREFIX = 'user_home_config_';
-const CONFIG_META_KEY_PREFIX = 'user_config_meta_';
-const CURRENT_SYNC_SESSION_ID = `sync-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+let syncGeneration = 0;
+let activeLoadUid = null;
 const SYNC_ERROR_NOTIFICATION_THROTTLE_MS = 30 * 1000;
 let userDataLoadPromise = null;
-let userDataRefreshTimer = null;
 let lastSyncNotificationAt = 0;
 
 function getSupabaseClient() {
@@ -32,103 +29,13 @@ function notifySyncStatus(messageKey, fallback, type = 'warning') {
     window.showNotification(message, type);
 }
 
-function isUserDataRuntimeReady() {
-    return (
-        typeof state !== 'undefined' &&
-        typeof i18n !== 'undefined' &&
-        typeof window.renderHome === 'function' &&
-        typeof window.renderSearchEngine === 'function' &&
-        typeof window.updateTime === 'function'
-    );
-}
-
-async function waitForUserDataRuntimeReady(timeoutMs = 4000) {
-    const deadline = Date.now() + timeoutMs;
-    while (!isUserDataRuntimeReady()) {
-        if (Date.now() >= deadline) {
-            return false;
-        }
-        await new Promise((resolve) => setTimeout(resolve, 25));
-    }
-    return true;
-}
-
-function getHomeConfigCacheKey(uid) {
-    return HOME_CONFIG_KEY_PREFIX + uid;
-}
-
 function parseTimestamp(value) {
-    if (!value) return 0;
-    const parsed = Date.parse(value);
-    return Number.isFinite(parsed) ? parsed : 0;
+    return Date.parse(value) || 0;
 }
 
-function getConfigMeta(uid) {
-    if (!uid) return {};
-    try {
-        return JSON.parse(localStorage.getItem(CONFIG_META_KEY_PREFIX + uid) || '{}') || {};
-    } catch (_err) {
-        return {};
-    }
-}
-
-function setConfigMeta(uid, nextMeta) {
-    if (!uid) return;
-    localStorage.setItem(CONFIG_META_KEY_PREFIX + uid, JSON.stringify(nextMeta || {}));
-}
-
-function updateConfigMeta(uid, section, patch) {
-    if (!uid || !section) return;
-    const meta = getConfigMeta(uid);
-    meta[section] = {
-        ...(meta[section] || {}),
-        ...(patch || {})
-    };
-    setConfigMeta(uid, meta);
-}
-
-function isCurrentSessionPending(sectionMeta) {
-    if (!sectionMeta?.pending) return false;
-    if (!sectionMeta.pendingSessionId) return false;
-
-    const pendingTs = parseTimestamp(sectionMeta.pendingSince || sectionMeta.localUpdatedAt);
-    const ageMs = pendingTs ? Math.max(0, Date.now() - pendingTs) : Number.POSITIVE_INFINITY;
-
-    return sectionMeta.pendingSessionId === CURRENT_SYNC_SESSION_ID && ageMs <= PENDING_SYNC_MAX_AGE_MS;
-}
-
-function clearExpiredPendingMeta(uid, section) {
-    if (!uid || !section) return false;
-
-    const sectionMeta = getConfigMeta(uid)[section] || {};
-    if (!sectionMeta.pending) return false;
-    if (isCurrentSessionPending(sectionMeta)) return true;
-
-    updateConfigMeta(uid, section, {
-        pending: false,
-        pendingSince: null,
-        pendingSessionId: null
-    });
-    return false;
-}
-
-function shouldApplyRemoteConfig(uid, section, remoteUpdatedAt) {
-    const sectionMeta = getConfigMeta(uid)[section] || {};
-    const remoteTs = parseTimestamp(remoteUpdatedAt);
-    const localTs = parseTimestamp(sectionMeta.localUpdatedAt);
-    const hasFreshPending = clearExpiredPendingMeta(uid, section);
-
-    if (!remoteTs) return !hasFreshPending;
-    if (hasFreshPending && localTs > remoteTs) return false;
-    return true;
-}
-
-function stringifyConfig(config) {
-    try {
-        return JSON.stringify(config ?? null);
-    } catch (_err) {
-        return '';
-    }
+function currentHomeUser(uid, generation = syncGeneration) {
+    return generation === syncGeneration && window.authState?.isLoggedIn
+        && window.authState.user?.id === uid;
 }
 
 // A stable, defaulted view of a home config. Two configs that would render
@@ -153,6 +60,7 @@ function normalizeConfigForComparison(config) {
     } catch (_err) {
         return config;
     }
+    delete next._pendingId;
     if (next.settings) delete next.settings.colorMode;
     const s = next.settings || (next.settings = {});
     s.viewMode = s.viewMode || 'general';
@@ -182,7 +90,7 @@ function normalizeConfigForComparison(config) {
     next.tags = Array.isArray(next.tags) ? next.tags : [];
     next.site_order = Array.isArray(next.site_order) ? next.site_order : [];
     next.tag_order = Array.isArray(next.tag_order) ? next.tag_order : [];
-    if (!next.workbench) next.workbench = null;
+    if (!next.workbench || !Object.keys(next.workbench).length) next.workbench = null;
     return next;
 }
 
@@ -192,27 +100,6 @@ function configSignature(config) {
     } catch (_err) {
         return '';
     }
-}
-
-function hasPendingConfigSync(uid, section) {
-    if (!uid || !section) return false;
-    return clearExpiredPendingMeta(uid, section);
-}
-
-function hasAnyPendingUserConfig(uid) {
-    if (!uid) return false;
-    return hasPendingConfigSync(uid, 'home');
-}
-
-function clearPendingMeta(uid, section, syncedAt, signature) {
-    updateConfigMeta(uid, section, {
-        localUpdatedAt: syncedAt,
-        remoteUpdatedAt: syncedAt,
-        remoteSignature: signature || undefined,
-        pending: false,
-        pendingSince: null,
-        pendingSessionId: null
-    });
 }
 
 function normalizeAppearanceValue(value) {
@@ -281,15 +168,13 @@ function ensureSiteIdsAreUuid() {
 
     if (!changed) return;
 
+    for (const site of state.sites) {
+        if (Array.isArray(site.children)) site.children = site.children.map(id => idMap.get(String(id)) || id);
+    }
     if (Array.isArray(state.siteOrder)) {
         state.siteOrder = state.siteOrder.map((id) => idMap.get(String(id)) || id);
     }
 
-    try {
-        localStorage.setItem('sites', JSON.stringify(state.sites));
-        localStorage.setItem('siteOrder', JSON.stringify(state.siteOrder || []));
-    } catch (_err) {
-    }
 }
 
 function compactSupabaseError(err) {
@@ -297,15 +182,15 @@ function compactSupabaseError(err) {
     return [err.code, err.message, err.details].filter(Boolean).join(' | ');
 }
 
-async function readMaybe(queryPromise) {
-    const res = await queryPromise;
-    if (res?.error && !isNoRowsError(res.error) && !isMissingRelationError(res.error)) {
-        console.warn('Optional sync read failed:', compactSupabaseError(res.error));
+async function readTable(query, { optional = false, single = false } = {}) {
+    const { data, error } = await query;
+    if (error) {
+        if (single && isNoRowsError(error)) return null;
+        if (optional && isMissingRelationError(error)) return [];
+        throw error;
     }
-    if (res?.error) {
-        return { data: null, error: res.error };
-    }
-    return res || { data: null, error: null };
+    if (!single && !Array.isArray(data)) throw new Error('Incomplete table response');
+    return data;
 }
 
 function buildHomeConfigFromLegacy(legacy) {
@@ -371,34 +256,20 @@ async function fetchLegacyConfigs(uid) {
         throw new Error('Supabase client is not ready');
     }
 
-    const [
-        settingsRes,
-        sitesRes,
-        tagsRes,
-        siteTagsRes,
-        siteOrderRes,
-        tagOrderRes
-    ] = await Promise.all([
-        readMaybe(db.from('user_home_settings').select('*').eq('user_id', uid).single()),
+    // Only a successful empty result means the user removed all their sites.
+    // Never publish a partial snapshot when a parallel read fails.
+    const [settingsRow, sitesRows, tagsRows, siteTagsRows, siteOrderRows, tagOrderRows] = await Promise.all([
+        readTable(db.from('user_home_settings').select('*').eq('user_id', uid).single(), { single: true }),
         readSitesRows(db, uid),
-        readMaybe(db.from('user_tags').select('name').eq('user_id', uid)),
-        readMaybe(db.from('user_site_tags').select('site_id,tag_name').eq('user_id', uid)),
-        readMaybe(db.from('user_site_order').select('site_id,position').eq('user_id', uid)),
-        readMaybe(db.from('user_tag_order').select('tag_name,position').eq('user_id', uid))
+        readTable(db.from('user_tags').select('name').eq('user_id', uid), { optional: true }),
+        readTable(db.from('user_site_tags').select('site_id,tag_name').eq('user_id', uid), { optional: true }),
+        readTable(db.from('user_site_order').select('site_id,position').eq('user_id', uid), { optional: true }),
+        readTable(db.from('user_tag_order').select('tag_name,position').eq('user_id', uid), { optional: true })
     ]);
 
-    const homeConfig = buildHomeConfigFromLegacy({
-        settingsRow: settingsRes.data,
-        sitesRows: Array.isArray(sitesRes) ? sitesRes : (sitesRes?.data || []),
-        tagsRows: tagsRes.data || [],
-        siteTagsRows: siteTagsRes.data || [],
-        siteOrderRows: siteOrderRes.data || [],
-        tagOrderRows: tagOrderRes.data || []
-    });
-
     return {
-        homeConfig,
-        homeUpdatedAt: settingsRes.data?.updated_at
+        homeConfig: buildHomeConfigFromLegacy({ settingsRow, sitesRows, tagsRows, siteTagsRows, siteOrderRows, tagOrderRows }),
+        homeUpdatedAt: settingsRow?.updated_at
     };
 }
 
@@ -407,22 +278,16 @@ async function fetchLegacyConfigs(uid) {
 let siteIconColumnMissing = false;
 
 async function readSitesRows(db, uid) {
-    const withIcon = await readMaybe(db.from('user_sites').select('id,name,url,show_on_home,type,children,icon').eq('user_id', uid));
-    if (withIcon && Array.isArray(withIcon.data)) {
-        siteIconColumnMissing = false;
-        return withIcon.data;
+    const columns = ['id,name,url,show_on_home,type,children,icon', 'id,name,url,show_on_home,type,children', 'id,name,url,show_on_home'];
+    for (const fields of columns) {
+        try {
+            const rows = await readTable(db.from('user_sites').select(fields).eq('user_id', uid));
+            siteIconColumnMissing = !fields.endsWith(',icon');
+            return rows;
+        } catch (err) {
+            if (!['42703', 'PGRST204'].includes(err.code) || fields === columns.at(-1)) throw err;
+        }
     }
-    siteIconColumnMissing = true;
-    const full = await readMaybe(db.from('user_sites').select('id,name,url,show_on_home,type,children').eq('user_id', uid));
-    if (full && Array.isArray(full.data)) {
-        return full.data;
-    }
-    // Columns may not exist yet (migration not applied) — fall back to the basic schema.
-    const basic = await readMaybe(db.from('user_sites').select('id,name,url,show_on_home').eq('user_id', uid));
-    if (basic && Array.isArray(basic.data)) {
-        return basic.data;
-    }
-    return [];
 }
 
 function buildHomeSettingsRow(uid, payload, syncedAt) {
@@ -632,8 +497,7 @@ async function saveLegacyHomeConfig(payload, syncedAt) {
     const uid = window.authState?.user?.id;
     if (!uid) throw new Error('Missing authenticated user id');
 
-    // If the RPC proved incompatible (e.g. missing ::uuid casts on an old schema),
-    // skip it for the rest of the session and write tables directly.
+    // Compatibility for older installations without the RPC.
     if (rpcDisabledForSession) {
         await saveLegacyHomeConfigFallback(uid, payload, syncedAt);
         return;
@@ -647,16 +511,11 @@ async function saveLegacyHomeConfig(payload, syncedAt) {
     });
     if (!error) return;
 
-    const code = String(error.code || '');
-    const detail = String(error.message || '') + ' ' + String(error.details || '');
-    if (['42804', '42703', '42P01', '42704'].includes(code) || /uuid|type text|type mismatch|does not exist|column .* does not exist|relation .* does not exist/i.test(detail)) {
-        // Deployed RPC predates the latest schema (missing ::uuid casts / columns).
-        // Table sync still works, so disable the RPC for this session and log once.
-        rpcDisabledForSession = true;
-        console.warn('sync_home_config RPC incompatible with the current schema (' + code + '). Using direct table sync for this session. Re-run supabase_folders_migration.sql to re-enable the RPC.');
-    } else {
-        console.warn('sync_home_config failed, falling back to table sync:', compactSupabaseError(error));
-    }
+    // A network, permission or transient server error must never start
+    // a second, non-transactional delete/insert sequence.
+    if (!isMissingFunctionError(error) && error.code !== 'PGRST202') throw error;
+    if (!currentHomeUser(uid)) return;
+    rpcDisabledForSession = true;
     await saveLegacyHomeConfigFallback(uid, payload, syncedAt);
 }
 
@@ -697,19 +556,6 @@ function buildCurrentHomePayload() {
         // Chat messages stay on this device (see workbenchSyncPayload in workspace.js)
         workbench: window.getWorkbenchSyncPayload ? window.getWorkbenchSyncPayload() : (window.workbench || undefined)
     };
-}
-
-async function persistHomeConfig(uid, payload, syncedAt) {
-    localStorage.setItem(getHomeConfigCacheKey(uid), JSON.stringify(payload));
-    updateConfigMeta(uid, 'home', {
-        localUpdatedAt: syncedAt,
-        pending: true,
-        pendingSince: syncedAt,
-        pendingSessionId: CURRENT_SYNC_SESSION_ID
-    });
-
-    await saveLegacyHomeConfig(payload, syncedAt);
-    clearPendingMeta(uid, 'home', syncedAt, configSignature(payload));
 }
 
 // Text icons travel in the same `icon` column as images: "text:#rrggbb:Label".
@@ -757,9 +603,8 @@ function applyHomeConfig(config) {
     if (Array.isArray(config.tags)) state.tags = config.tags;
     if (Array.isArray(config.site_order)) state.siteOrder = config.site_order;
     if (Array.isArray(config.tag_order)) state.tagOrder = config.tag_order;
-    // Tags became folders: convert cloud data from older clients, then save the
-    // converted layout back (deferred so it doesn't run inside the load).
-    if (window.migrateTagsToFolders?.()) setTimeout(() => window.saveData?.(), 0);
+    // Convert old tags locally. Only a user edit should initiate an upload.
+    window.migrateTagsToFolders?.();
 
     const s = config.settings || {};
     // A background refresh must not close a folder the user has open. Keep it
@@ -820,352 +665,468 @@ function isEditingSurfaceActive() {
     }
 }
 
-function rememberRemoteHomeConfig(uid, config, updatedAt) {
-    const at = updatedAt || new Date().toISOString();
-    const signature = configSignature(config);
-    localStorage.setItem(getHomeConfigCacheKey(uid), JSON.stringify(config));
-    updateConfigMeta(uid, 'home', {
-        localUpdatedAt: at,
-        remoteUpdatedAt: at,
-        remoteSignature: signature,
-        pending: false,
-        pendingSince: null,
-        pendingSessionId: null
-    });
-    return signature;
+const store = window.HomeStore;
+const syncAction = document.getElementById?.('homeSyncAction');
+let deferredRemoteTimer;
+let shownSerial = -1;
+let writeSequence = 0;
+let legacyUntil = Number(localStorage.getItem('home_legacy_until')) || 0;
+const localWrites = new Set();
+let currentContentId = null;
+let supportsRealtime = false;
+
+function updateSyncAction(record) {
+    window.HomeStatus?.record(record);
 }
 
-function applyRemoteHomeConfig(uid, config, updatedAt) {
-    if (!config || typeof config !== 'object') return false;
+function displayHome(config) {
     applyHomeConfig(config);
-    rememberRemoteHomeConfig(uid, config, updatedAt);
-    // Keep the per-key localStorage snapshot in step with the remote state so
-    // an immediate refresh cannot resurrect the discarded local edit.
-    try { window.saveData?.(false); } catch (_err) {}
     window.renderHome?.();
     window.renderSearchEngine?.();
     window.updateTime?.();
-    return true;
 }
 
-let deferredRemoteHome = null;
-let deferredRemoteTimer = null;
-
-function scheduleDeferredRemoteApply() {
-    if (deferredRemoteTimer) return;
-    deferredRemoteTimer = setTimeout(() => {
-        deferredRemoteTimer = null;
-        if (!deferredRemoteHome) return;
-        if (isEditingSurfaceActive()) {
-            scheduleDeferredRemoteApply();
-            return;
-        }
-        const pending = deferredRemoteHome;
-        deferredRemoteHome = null;
-        const meta = getConfigMeta(pending.uid).home || {};
-        if (parseTimestamp(meta.remoteUpdatedAt) > parseTimestamp(pending.updatedAt)) return;
-        if (configSignature(pending.config) === configSignature(buildCurrentHomePayload())) {
-            rememberRemoteHomeConfig(pending.uid, pending.config, pending.updatedAt);
-            return;
-        }
-        applyRemoteHomeConfig(pending.uid, pending.config, pending.updatedAt);
-    }, 800);
+function showRecord(uid, record, force = false) {
+    if (!currentHomeUser(uid) || !record.home || record.serial < shownSerial) return false;
+    updateSyncAction(record);
+    if (!force && isEditingSurfaceActive()) {
+        clearTimeout(deferredRemoteTimer);
+        deferredRemoteTimer = setTimeout(() => showCachedHome(uid), 800);
+        return false;
+    }
+    // A settings-only cache can restore appearance, but must never publish
+    // guest defaults before we have the account's collection.
+    window.authState.homeReady = Array.isArray(record.home.sites);
+    supportsRealtime = record.revision != null;
+    if (supportsRealtime) updateRealtime(uid);
+    currentContentId = record.contentId ?? null;
+    shownSerial = record.serial;
+    if (force || configSignature(record.home) !== configSignature(buildCurrentHomePayload())) {
+        displayHome(record.home);
+    }
+    return window.authState.homeReady;
 }
 
-async function readRemoteHomeUpdatedAt(uid) {
-    const db = getSupabaseClient();
-    if (!db) return null;
+async function showCachedHome(uid, force = false) {
+    const generation = syncGeneration;
+    const sequence = writeSequence;
+    if (!currentHomeUser(uid)) return false;
     try {
-        const res = await readMaybe(db.from('user_home_settings').select('updated_at').eq('user_id', uid).single());
-        return res?.data?.updated_at || null;
-    } catch (_err) {
-        return null;
-    }
-}
-
-// Before a local save reaches the cloud, look for a newer remote row. If the
-// remote changed and its content differs, the local edit is stale: the caller
-// applies the cloud version and returns false instead of overwriting it.
-async function detectRemoteHomeConflict(uid, localPayload) {
-    const meta = getConfigMeta(uid).home || {};
-    if (!meta.remoteUpdatedAt) return null;
-
-    const remoteUpdatedAt = await readRemoteHomeUpdatedAt(uid);
-    if (!remoteUpdatedAt || remoteUpdatedAt === meta.remoteUpdatedAt) return null;
-
-    // A server-side now() can differ by a few hundred ms from the timestamp
-    // we wrote. Treat that as our own save, not another device's edit.
-    const remoteTs = parseTimestamp(remoteUpdatedAt);
-    const knownTs = parseTimestamp(meta.remoteUpdatedAt);
-    if (remoteTs && knownTs && Math.abs(remoteTs - knownTs) <= 5000) {
-        updateConfigMeta(uid, 'home', { remoteUpdatedAt });
-        return null;
-    }
-
-    const remoteRes = await fetchLegacyConfigs(uid);
-    if (!remoteRes.homeConfig) {
-        updateConfigMeta(uid, 'home', { remoteUpdatedAt });
-        return null;
-    }
-
-    const localSignature = configSignature(localPayload);
-    const remoteSignature = configSignature(remoteRes.homeConfig);
-    if (localSignature === remoteSignature) {
-        updateConfigMeta(uid, 'home', { remoteUpdatedAt, remoteSignature });
-        return null;
-    }
-    return { config: remoteRes.homeConfig, updatedAt: remoteUpdatedAt, signature: remoteSignature };
-}
-
-let lastConflictNotificationAt = 0;
-
-function notifyConfigConflict() {
-    if (typeof window.showNotification !== 'function') return;
-    const now = Date.now();
-    if (now - lastConflictNotificationAt < SYNC_ERROR_NOTIFICATION_THROTTLE_MS) return;
-    lastConflictNotificationAt = now;
-    const fallback = 'The cloud configuration changed. The latest cloud version has been loaded.';
-    const message = (typeof i18n !== 'undefined' && typeof i18n.t === 'function')
-        ? (i18n.t('syncRemoteWins') !== 'syncRemoteWins' ? i18n.t('syncRemoteWins') : fallback)
-        : fallback;
-    window.showNotification(message, 'info');
-}
-
-let configSaveQueue = Promise.resolve();
-
-function enqueueConfigSave(task) {
-    const run = configSaveQueue.then(task, task);
-    configSaveQueue = run.then(() => undefined, () => undefined);
-    return run;
-}
-
-// 1. Initial Cached Load -> 2. Remote Fetch Overwrite
-// The app now standardizes on the normalized Supabase schema:
-// user_home_settings + user_sites + user_tags + user_site_tags + order tables
-async function loadUserData(options = {}) {
-    const db = getSupabaseClient();
-    if (!window.authState || !window.authState.isLoggedIn || !db) {
-        return;
-    }
-
-    if (userDataLoadPromise) {
-        return userDataLoadPromise;
-    }
-
-    const uid = window.authState.user.id;
-    userDataLoadPromise = (async () => {
-
-        clearExpiredPendingMeta(uid, 'home');
-
-        // === Phase 1: Local Cache Immediate Hydration ===
-        if (!options.skipLocalHydration) {
-            try {
-                const localHome = localStorage.getItem(getHomeConfigCacheKey(uid));
-                
-                if (localHome) applyHomeConfig(JSON.parse(localHome));
-
-                window.renderHome?.();
-                window.renderSearchEngine?.();
-                window.updateTime?.();
-            } catch (e) {
-                console.warn('Failed to parse local cached configs', e);
-            }
-        }
-
-        // === Phase 2: Remote DB Overwrite ===
-        try {
-            const remoteRes = await fetchLegacyConfigs(uid);
-            const homeCacheKey = getHomeConfigCacheKey(uid);
-            if (remoteRes.homeConfig) {
-                const remoteAt = remoteRes.homeUpdatedAt || new Date().toISOString();
-                const remoteSignature = configSignature(remoteRes.homeConfig);
-                const currentSignature = configSignature(buildCurrentHomePayload());
-                const sectionMeta = getConfigMeta(uid).home || {};
-                const sameAsCurrent = !!remoteSignature && remoteSignature === currentSignature;
-                const sameAsBaseline = !!remoteSignature && remoteSignature === sectionMeta.remoteSignature;
-                const backgroundRefresh = options.skipLocalHydration === true;
-
-                if (sameAsCurrent) {
-                    // Nothing to redraw: just accept the newer remote timestamp.
-                    localStorage.setItem(homeCacheKey, stringifyConfig(remoteRes.homeConfig));
-                    updateConfigMeta(uid, 'home', {
-                        localUpdatedAt: remoteAt,
-                        remoteUpdatedAt: remoteAt,
-                        remoteSignature,
-                        pending: false,
-                        pendingSince: null,
-                        pendingSessionId: null
-                    });
-                } else if (!shouldApplyRemoteConfig(uid, 'home', remoteRes.homeUpdatedAt)) {
-                    // A fresh local edit is waiting to be synced. Leave it alone.
-                } else if (backgroundRefresh && sameAsBaseline) {
-                    // The 20s poll returned the same payload we already have.
-                    updateConfigMeta(uid, 'home', {
-                        remoteUpdatedAt: remoteAt,
-                        remoteSignature
-                    });
-                } else if (isEditingSurfaceActive()) {
-                    // Never rebuild the page under an open rename/add/folder
-                    // editor. Retry as soon as the surface closes.
-                    deferredRemoteHome = { uid, config: remoteRes.homeConfig, updatedAt: remoteAt };
-                    scheduleDeferredRemoteApply();
-                } else {
-                    applyRemoteHomeConfig(uid, remoteRes.homeConfig, remoteAt);
-                }
-            }
-        } catch (err) {
-            console.error('Error fetching remote configs:', err);
-            notifySyncStatus('syncLoadFailed', 'Failed to sync the latest settings. Please try again later.');
-        } finally {
-            userDataLoadPromise = null;
-        }
-    })();
-
-    return userDataLoadPromise;
-}
-
-// Aggressive overwrite save for Home Config
-async function saveUserDataToBackend(immediate = true) {
-    if (!window.authState || !window.authState.isLoggedIn || !getSupabaseClient()) return false;
-
-    const doSync = async () => {
-        try {
-            const uid = window.authState.user.id;
-            const payload = buildCurrentHomePayload();
-
-            let conflict = null;
-            try {
-                conflict = await detectRemoteHomeConflict(uid, payload);
-            } catch (checkErr) {
-                console.warn('Remote config conflict check failed, saving local state:', checkErr);
-            }
-            if (conflict) {
-                applyRemoteHomeConfig(uid, conflict.config, conflict.updatedAt);
-                notifyConfigConflict();
-                return false;
-            }
-
-            const syncedAt = new Date().toISOString();
-            await persistHomeConfig(uid, payload, syncedAt);
-            return true;
-        } catch (err) {
-            console.error('Error saving home config:', err);
-            notifySyncStatus('syncSaveFailed', 'Save failed: ' + String(err?.message || err), 'error');
-            return false;
-        }
-    };
-
-    if (immediate !== false) {
-        return await enqueueConfigSave(doSync);
-    }
-
-    if (syncDebounceTimer) clearTimeout(syncDebounceTimer);
-    syncDebounceTimer = setTimeout(async () => {
-        await enqueueConfigSave(doSync);
-    }, SYNC_DEBOUNCE_MS);
-    return true;
-}
-
-function markHomeConfigUpdated() {
-    return saveUserDataToBackend(true);
-}
-
-function flushPendingProfileSync() {
-    if (!navigator.onLine || !window.authState?.user || !getSupabaseClient()) {
-        return Promise.resolve();
-    }
-
-    const uid = window.authState.user.id;
-
-    return (async () => {
-        if (hasPendingConfigSync(uid, 'home')) {
-            try {
-                await saveUserDataToBackend(true);
-            } catch (err) {
-                console.error('Failed flushing pending home config:', err);
-            }
-        }
-    })();
-}
-
-function applyCachedUserData() {
-    // Immediately fired post-login to hydrate screen.
-    if (window.authState && window.authState.user) {
-        const uid = window.authState.user.id;
-        if (!hasAnyPendingUserConfig(uid)) return;
-        waitForUserDataRuntimeReady().then((ready) => {
-            if (!ready) return;
-            try {
-                const h = localStorage.getItem(getHomeConfigCacheKey(uid));
-                if (h) applyHomeConfig(JSON.parse(h));
-            } catch (e) {
-                console.warn('Failed to apply cached user data:', e);
-            }
-        });
-    }
-}
-
-function hydrateCachedConfigFromLastUser() {
-    // Instantly apply the last user's cached config (appearance, zoom, sites, workbench...)
-    // so a second open renders immediately, before the remote fetch completes.
-    try {
-        const uid = localStorage.getItem('lastAuthUid');
-        if (!uid) return false;
-        const h = localStorage.getItem(getHomeConfigCacheKey(uid));
-        if (!h) return false;
-        applyHomeConfig(JSON.parse(h));
-        window.renderHome?.();
-        window.renderSearchEngine?.();
-        window.updateAllText?.();
-        window.updateTime?.();
-        window.renderWorkbench?.();
-        return true;
+        const record = await store.read(uid);
+        if (!currentHomeUser(uid, generation) || sequence !== writeSequence) return false;
+        return showRecord(uid, record, force);
     } catch (err) {
-        console.warn('Cached config hydration failed:', err);
+        console.warn('Cannot restore home snapshot:', err);
+        notifySyncStatus('syncLoadFailed', 'Could not restore saved settings.');
         return false;
     }
 }
 
-window.hydrateCachedConfigFromLastUser = hydrateCachedConfigFromLastUser;
-
-function shouldRefreshUserData() {
-    return !!(window.authState && window.authState.isLoggedIn && getSupabaseClient() && navigator.onLine && !document.hidden);
+async function hydrateCachedConfigFromLastUser() {
+    const uid = window.authState?.user?.id;
+    return !!uid && showCachedHome(uid, true);
 }
 
-function scheduleUserDataRefresh() {
-    if (userDataRefreshTimer) return;
-    userDataRefreshTimer = setInterval(() => {
-        if (!shouldRefreshUserData()) return;
+syncAction?.addEventListener('click', handleSyncAction);
+document.getElementById?.('syncNow')?.addEventListener('click', handleSyncAction);
+async function handleSyncAction() {
+    try {
+        await runSyncAction();
+    } catch (err) {
+        reportSyncError(err, false);
+    }
+}
+
+async function runSyncAction() {
+    const uid = window.authState?.user?.id;
+    if (!uid) return;
+    if (window.HomeStatus?.needsLocalSave()) return saveUserDataToBackend();
+    const record = await store.read(uid);
+    if (!currentHomeUser(uid)) return;
+    if (record.pendingId) return flushPendingProfileSync();
+    if (!record.conflict) return loadUserData({ force: true, skipLocalHydration: true });
+    if (!window.confirm(i18n.t('syncRestoreConfirm'))) return;
+    displayHome(record.conflict);
+    await saveUserDataToBackend(false, record.serial);
+}
+
+function buildHomeDelta(base, next) {
+    const patch = {};
+    const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+    const previous = new Map(base.sites.map(site => [site.id, site]));
+    const changed = [];
+    for (const site of next.sites) {
+        const old = previous.get(site.id);
+        previous.delete(site.id);
+        if (!old || old.name !== site.name || old.url !== site.url || old.type !== site.type
+            || old.showOnHome !== site.showOnHome || encodeSiteIcon(old) !== encodeSiteIcon(site)
+            || !same(old.children, site.children) || !same(old.tags, site.tags)) changed.push(site);
+    }
+    if (changed.length) patch.sites = changed;
+    if (previous.size) patch.removed = [...previous.keys()];
+    for (const field of ['tags', 'tag_order', 'site_order', 'workbench']) {
+        if (next[field] !== undefined && !same(base[field], next[field])) patch[field] = next[field];
+    }
+    for (const [field, value] of Object.entries(next.settings)) {
+        if (field !== 'colorMode' && !same(base.settings[field], value)) {
+            (patch.settings ??= {})[field] = value;
+        }
+    }
+    return patch;
+}
+
+async function readVersion(uid) {
+    const query = getSupabaseClient().from('user_home_settings').select('updated_at').eq('user_id', uid).single();
+    const row = await readTable(query, { single: true });
+    if (!row?.updated_at) throw new Error('Missing remote version');
+    return row.updated_at;
+}
+
+function sameVersion(a, b) {
+    return a === b || (parseTimestamp(a) && parseTimestamp(a) === parseTimestamp(b));
+}
+
+// Prefer one conditional statement. Older installations use one small
+// version query on a warm cache, then six reads only when the version changes.
+async function fetchHome(uid, record = {}) {
+    const db = getSupabaseClient();
+    if (record.revision != null || Date.now() >= legacyUntil) {
+        const revision = Array.isArray(record.home?.sites) ? record.revision ?? null : null;
+        const { data, error } = await db.rpc('read_home_v2', { p_revision: revision });
+        if (!error) {
+            if (data?.unchanged && revision != null && revision === data.revision) return null;
+            const fields = ['sitesRows', 'tagsRows', 'siteTagsRows', 'siteOrderRows', 'tagOrderRows'];
+            if (!data?.settingsRow?.updated_at || !Number.isSafeInteger(data.revision)
+                || fields.some(field => !Array.isArray(data[field]))) throw new Error('Incomplete home response');
+            siteIconColumnMissing = false;
+            return { homeConfig: buildHomeConfigFromLegacy(data), revision: data.revision,
+                homeUpdatedAt: data.settingsRow.updated_at };
+        }
+        if (!isMissingFunctionError(error) && error.code !== 'PGRST202') throw error;
+        legacyUntil = Date.now() + 10 * 60000;
+        try { localStorage.setItem('home_legacy_until', String(legacyUntil)); } catch {}
+    }
+    if (Array.isArray(record.home?.sites) && record.version && sameVersion(await readVersion(uid), record.version)) return null;
+    return fetchLegacyConfigs(uid);
+}
+
+function installRemote(record, remote) {
+    record.contentId = generateSyncUuid();
+    record.home = remote.homeConfig;
+    record.version = remote.homeUpdatedAt;
+    record.revision = remote.revision ?? null;
+    record.base = null;
+    record.pendingId = null;
+}
+
+async function sendHome(uid, record, generation) {
+    const { base, home, pendingId, revision, version } = record;
+    if (base && revision != null) {
+        const patch = buildHomeDelta(base, home);
+        if (!Object.keys(patch).length) return { revision, updatedAt: version };
+        const { data, error } = await getSupabaseClient().rpc('patch_home_v2', {
+            p_revision: revision, p_edit: pendingId, p_patch: patch
+        });
+        if (error) throw error;
+        if (data?.conflict) {
+            const remote = await fetchHome(uid);
+            if (!remote?.homeConfig) throw new Error('Incomplete conflict snapshot');
+            return { remote };
+        }
+        if (!data?.updatedAt || !Number.isSafeInteger(data.revision)) throw new Error('Missing update acknowledgement');
+        return data;
+    }
+    if (version && !sameVersion(await readVersion(uid), version)) {
+        const remote = await fetchLegacyConfigs(uid);
+        if (!remote.homeConfig) throw new Error('Missing remote home');
+        const signature = configSignature(remote.homeConfig);
+        if (signature === configSignature(home)) return { updatedAt: remote.homeUpdatedAt };
+        if (!base || signature !== configSignature(base)) return { remote };
+    }
+    if (!currentHomeUser(uid, generation)) throw new Error('Session changed');
+    const updatedAt = new Date().toISOString();
+    await saveLegacyHomeConfig(home, updatedAt);
+    return { updatedAt };
+}
+
+// Browser locks coordinate pages. The transaction token still protects newer
+// edits if the browser lacks Web Locks or a response is delayed.
+let networkQueue = Promise.resolve();
+function withHomeLock(uid, task) {
+    const run = () => navigator.locks?.request ? navigator.locks.request('newtab-home-' + uid, task) : task();
+    const result = networkQueue.then(run);
+    networkQueue = result.catch(() => {});
+    return result;
+}
+
+async function uploadPending(uid, record, generation) {
+    if (!record.pendingId) return true;
+    if (!Array.isArray(record.home?.sites)) throw new Error('Incomplete pending snapshot');
+    window.HomeStatus?.start('write');
+    const ack = await sendHome(uid, record, generation);
+    if (!currentHomeUser(uid, generation)) return false;
+    const next = await store.update(uid, latest => {
+        if (!currentHomeUser(uid, generation) || !latest.pendingId) return false;
+        if (ack.remote) {
+            if (latest.pendingId !== record.pendingId) return false;
+            latest.conflict = latest.home;
+            installRemote(latest, ack.remote);
+        } else {
+            latest.version = ack.updatedAt;
+            latest.revision = ack.revision ?? null;
+            if (latest.pendingId === record.pendingId) {
+                latest.pendingId = null;
+                latest.base = null;
+            } else {
+                latest.base = record.home;
+            }
+        }
+    });
+    if (!currentHomeUser(uid, generation)) return false;
+    store.notify(uid, next.serial);
+    updateSyncAction(next);
+    window.HomeStatus?.success(ack.remote ? 'conflict' : 'ok');
+    if (ack.remote) {
+        showRecord(uid, next);
+        notifySyncStatus('syncRemoteWins', 'Cloud changes loaded. Your local copy is available.', 'info');
+        return false;
+    }
+    if (next.contentId === currentContentId) shownSerial = Math.max(shownSerial, next.serial);
+    else showRecord(uid, next);
+    return true;
+}
+
+function reportSyncError(err, saving) {
+    window.HomeStatus?.failure(saving ? 'syncSaveFailed' : 'syncLoadFailed');
+    console.warn('Home sync:', compactSupabaseError(err));
+    if (saving) notifySyncStatus('syncSaveFailed', 'Changes have not synced yet.');
+    else notifySyncStatus('syncLoadFailed', 'Could not refresh home.');
+}
+
+async function flushPendingProfileSync() {
+    const uid = window.authState?.user?.id;
+    const generation = syncGeneration;
+    if (!uid || !currentHomeUser(uid) || !navigator.onLine || !getSupabaseClient()) return false;
+    try {
+        return await withHomeLock(uid, async () => {
+            const record = await store.read(uid);
+            return currentHomeUser(uid, generation) && uploadPending(uid, record, generation);
+        });
+    } catch (err) {
+        if (currentHomeUser(uid, generation)) reportSyncError(err, true);
+        return false;
+    }
+}
+
+// Persist the pending token, last acknowledged base, and current home together.
+async function saveUserDataToBackend(immediate = true, restoreSerial, collectionEdit) {
+    const uid = window.authState?.user?.id;
+    const generation = syncGeneration;
+    if (!uid || !currentHomeUser(uid)) return false;
+    if (window.authState.homeReady === false) {
+        notifySyncStatus('syncLoadFailed', 'Please wait for your home to load.');
+        return false;
+    }
+    const sequence = ++writeSequence;
+    let pendingId;
+    try {
+        const payload = buildCurrentHomePayload();
+        let previous;
+        if (collectionEdit) {
+            previous = { sites: payload.sites, site_order: payload.site_order, savedAt: Date.now() };
+            payload.sites = collectionEdit.next.sites;
+            payload.site_order = collectionEdit.next.site_order;
+        }
+        const home = typeof structuredClone === 'function' ? structuredClone(payload) : JSON.parse(JSON.stringify(payload));
+        pendingId = generateSyncUuid();
+        localWrites.add(pendingId);
+        let stale = false;
+        const record = await store.update(uid, latest => {
+            if (!currentHomeUser(uid, generation)) return false;
+            if (collectionEdit) {
+                // Check inside the same transaction that saves the recovery copy.
+                // A late upload acknowledgement may change serial, but not content.
+                if (latest.conflict || (latest.contentId ?? null) !== collectionEdit.contentId
+                    || collectionEdit.uid !== uid || sequence !== writeSequence) return false;
+                latest.collectionBackup = previous;
+            }
+            if (restoreSerial != null && latest.serial !== restoreSerial) throw new Error('Conflict changed');
+            // An editor may have deferred a change from another tab. Keep
+            // the edit as a recoverable copy instead of publishing stale data.
+            if (shownSerial >= 0 && latest.contentId && latest.contentId !== currentContentId
+                && !localWrites.has(latest.contentId) && restoreSerial == null) {
+                latest.conflict = home;
+                stale = true;
+                return;
+            }
+            if (restoreSerial != null) latest.conflict = null;
+            if (!latest.pendingId) latest.base = latest.home;
+            if (home.workbench === undefined && latest.home?.workbench) home.workbench = latest.home.workbench;
+            latest.home = home;
+            latest.pendingId = pendingId;
+            latest.contentId = pendingId;
+        });
+        if (!currentHomeUser(uid, generation)) return false;
+        if (collectionEdit && record.pendingId !== pendingId) return false;
+        store.notify(uid, record.serial);
+        if (stale) {
+            showRecord(uid, record, true);
+            notifySyncStatus('syncRemoteWins', 'Cloud changes loaded. Your local copy is available.', 'info');
+            return false;
+        }
+        window.HomeStatus?.savedLocally();
+        currentContentId = pendingId;
+        shownSerial = record.serial;
+        updateSyncAction(record);
+        if (collectionEdit) {
+            state.sites = home.sites.map(decodeSiteIcon);
+            state.siteOrder = home.site_order;
+            window.renderHome?.();
+        }
+    } catch (err) {
+        if (!collectionEdit && currentHomeUser(uid, generation)) window.HomeStatus?.failure('localSaveFailed');
+        console.error('Local save failed:', err);
+        notifySyncStatus('localSaveFailed', 'Could not save locally.', 'error');
+        return false;
+    } finally {
+        localWrites.delete(pendingId);
+    }
+    if (sequence !== writeSequence) return true;
+    clearTimeout(syncDebounceTimer);
+    if (immediate) return flushPendingProfileSync();
+    syncDebounceTimer = setTimeout(flushPendingProfileSync, SYNC_DEBOUNCE_MS);
+    return true;
+}
+
+function collectionSnapshot() {
+    const uid = window.authState?.user?.id;
+    if (!currentHomeUser(uid) || !window.authState.homeReady) return null;
+    const { sites, site_order } = buildCurrentHomePayload();
+    return { uid, contentId: currentContentId, sites, site_order };
+}
+
+window.collectionSnapshot = collectionSnapshot;
+window.saveCollection = (snapshot, next) => {
+    if (!snapshot || !currentHomeUser(snapshot.uid) || currentContentId !== snapshot.contentId) return false;
+    return saveUserDataToBackend(false, undefined, { uid: snapshot.uid, contentId: snapshot.contentId, next });
+};
+
+function markHomeConfigUpdated() {
+    return saveUserDataToBackend(false);
+}
+
+let homeChannel;
+let subscribedUid;
+let invalidated = false;
+let lastProbe = 0;
+
+function updateRealtime(uid) {
+    const db = getSupabaseClient();
+    if (subscribedUid && (subscribedUid !== uid || document.hidden)) {
+        db?.removeChannel?.(homeChannel);
+        subscribedUid = null;
+        homeChannel = null;
+    }
+    if (!supportsRealtime || !uid || subscribedUid || document.hidden || !db?.channel || !currentHomeUser(uid)) return;
+    subscribedUid = uid;
+    const generation = syncGeneration;
+    homeChannel = db.channel('home-' + uid).on('postgres_changes', {
+        event: 'UPDATE', schema: 'public', table: 'user_home_settings', filter: 'user_id=eq.' + uid
+    }, async event => {
+        if (!currentHomeUser(uid, generation)) return;
+        // Invalidation only. Never apply an event as a complete snapshot.
+        const record = await store.read(uid);
+        if (!currentHomeUser(uid, generation) || (record.pendingId && record.pendingId === event.new?.last_home_edit)
+            || record.revision >= event.new?.home_revision) return;
+        invalidated = true;
         loadUserData({ skipLocalHydration: true, force: true });
-    }, USER_DATA_REFRESH_MS);
+    }).subscribe();
 }
 
-// Attach to Global Scope
+async function loadUserData(options = {}) {
+    const uid = window.authState?.user?.id;
+    if (!uid || !currentHomeUser(uid) || !getSupabaseClient()) return;
+    if (userDataLoadPromise && activeLoadUid === uid) return userDataLoadPromise;
+    const generation = syncGeneration;
+    activeLoadUid = uid;
+    invalidated = false;
+    let saving = false;
+    userDataLoadPromise = withHomeLock(uid, async () => {
+        const record = await store.read(uid);
+        if (!currentHomeUser(uid, generation)) return;
+        if (!options.skipLocalHydration || (record.home && shownSerial < record.serial)) showRecord(uid, record);
+        if (!navigator.onLine || window.HomeStatus?.needsLocalSave()) return;
+        if (record.pendingId) {
+            saving = true;
+            return uploadPending(uid, record, generation);
+        }
+        const probeKey = 'home_probe_' + uid;
+        const recent = Math.max(lastProbe, Number(localStorage.getItem(probeKey)) || 0);
+        if (!options.force && Array.isArray(record.home?.sites) && Date.now() - recent < 3000) return;
+
+        const sequence = writeSequence;
+        window.HomeStatus?.start();
+        const remote = await fetchHome(uid, record);
+        if (!currentHomeUser(uid, generation)) return;
+        if (sequence !== writeSequence) return window.HomeStatus?.cancel();
+        if (remote?.homeConfig) {
+            const next = await store.update(uid, latest => {
+                if (latest.serial !== record.serial || latest.pendingId || !currentHomeUser(uid, generation)) return false;
+                installRemote(latest, remote);
+            });
+            if (!currentHomeUser(uid, generation)) return;
+            if (sequence !== writeSequence) return window.HomeStatus?.cancel();
+            store.notify(uid, next.serial);
+            showRecord(uid, next);
+        }
+        window.HomeStatus?.success();
+        lastProbe = Date.now();
+        try { localStorage.setItem(probeKey, String(lastProbe)); } catch {}
+    }).catch(err => {
+        if (currentHomeUser(uid, generation)) reportSyncError(err, saving);
+    }).finally(() => {
+        if (!currentHomeUser(uid, generation)) return;
+        userDataLoadPromise = null;
+        if (invalidated) loadUserData({ skipLocalHydration: true, force: true });
+    });
+    return userDataLoadPromise;
+}
+
+function resetHomeSync() {
+    document.getElementById?.('collectionDialog')?.close();
+    syncGeneration++;
+    updateRealtime(null);
+    clearTimeout(syncDebounceTimer);
+    clearTimeout(deferredRemoteTimer);
+    activeLoadUid = null;
+    shownSerial = -1;
+    currentContentId = null;
+    supportsRealtime = false;
+    lastProbe = 0;
+    userDataLoadPromise = null;
+    window.HomeStatus?.connect(null);
+}
+
+store.subscribe(notice => {
+    if (notice && currentHomeUser(notice.uid) && notice.serial > shownSerial) showCachedHome(notice.uid);
+});
+
+window.resetHomeSync = resetHomeSync;
+window.hydrateCachedConfigFromLastUser = hydrateCachedConfigFromLastUser;
 window.loadUserData = loadUserData;
 window.saveUserDataToBackend = saveUserDataToBackend;
 window.markHomeConfigUpdated = markHomeConfigUpdated;
 window.flushPendingProfileSync = flushPendingProfileSync;
-window.applyCachedUserData = applyCachedUserData;
-window.waitForUserDataRuntimeReady = waitForUserDataRuntimeReady;
-window.hasAnyPendingUserConfig = hasAnyPendingUserConfig;
 
-window.addEventListener('online', async () => {
-    if (window.authState && window.authState.isLoggedIn) {
-        await loadUserData({ skipLocalHydration: true, force: true });
-        await flushPendingProfileSync();
+function refreshVisibleHome() {
+    if (!document.hidden && navigator.onLine && window.authState?.isLoggedIn) {
+        loadUserData({ skipLocalHydration: true });
     }
-});
-
-window.addEventListener('focus', () => {
-    if (shouldRefreshUserData()) {
-        loadUserData({ skipLocalHydration: true, force: true });
-    }
-});
-
+}
+window.addEventListener('online', () => loadUserData({ skipLocalHydration: true, force: true }));
+window.addEventListener('focus', refreshVisibleHome);
 document.addEventListener('visibilitychange', () => {
-    if (!document.hidden && shouldRefreshUserData()) {
-        loadUserData({ skipLocalHydration: true, force: true });
-    }
+    updateRealtime(window.authState?.user?.id);
+    refreshVisibleHome();
 });
-
-scheduleUserDataRefresh();
+setInterval(refreshVisibleHome, USER_DATA_REFRESH_MS);

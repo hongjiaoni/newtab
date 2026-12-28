@@ -7,19 +7,21 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="referrer" content="no-referrer-when-downgrade" />
 
-  <script src="appearance.js?v=20261114-sync-icons3"></script>
-  <link rel="stylesheet" href="tokens.css?v=20261114-sync-icons3" />
-  <link rel="stylesheet" href="glass.css?v=20261114-sync-icons3" />
-  <link rel="stylesheet" href="style.css?v=20261114-sync-icons3" />
-  <link rel="stylesheet" href="controls.css?v=20261114-sync-icons3" />
-  <link rel="stylesheet" href="home.css?v=20261114-sync-icons3" />
+  <script src="appearance.js?v=20261227-home4"></script>
+  <link rel="preload" as="script" href="/script.js?v=20261227-home4" />
+  <link rel="stylesheet" href="tokens.css?v=20261227-home4" />
+  <link rel="stylesheet" href="glass.css?v=20261227-home4" />
+  <link rel="stylesheet" href="style.css?v=20261227-home4" />
+  <link rel="stylesheet" href="controls.css?v=20261227-home4" />
+  <link rel="stylesheet" href="home.css?v=20261227-home4" />
+  <link rel="stylesheet" href="collection.css?v=20261227-home4" />
   <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=20261026">
 
   <!-- Supabase SDK -->
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 
   <!-- Paddle.js SDK -->
-  <script src="https://cdn.paddle.com/paddle/v2/paddle.js"></script>
+  <meta name="paddle-sdk" content="https://cdn.paddle.com/paddle/v2/paddle.js">
 
   <!-- Google Sign-In (Legacy/Optional if using Supabase Auth completely) -->
   <!-- <script src="https://accounts.google.com/gsi/client" async defer></script> -->
@@ -30,7 +32,11 @@
   <!-- Top-right toolbar. The menu is a sibling of the glass capsule, not a
        child: a nested backdrop-filter would only blur the capsule itself. -->
   <div class="top-right-controls">
+    <button type="button" id="homeSyncAction" class="glass glass--capsule" hidden></button>
     <div class="toolbar glass glass--capsule" data-refract>
+      <button type="button" id="syncToggle" class="icon-btn" aria-controls="syncPanel" aria-expanded="false" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18h11a4.5 4.5 0 0 0 .2-9A6.4 6.4 0 0 0 5.8 8 5.1 5.1 0 0 0 7 18Z"/></svg>
+      </button>
       <button type="button" id="toolbarAddBtn" class="icon-btn" aria-label="添加网站">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
       </button>
@@ -42,6 +48,29 @@
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
       </button>
     </div>
+    <section id="syncPanel" tabindex="-1" class="glass glass--thick glass--lifted" aria-labelledby="syncTitle" hidden>
+      <h3 id="syncTitle"></h3>
+      <p id="syncMessage" role="status"></p>
+      <dl>
+        <dt id="syncTimeLabel"></dt><dd id="syncTime"></dd>
+        <dt id="syncDurationLabel"></dt><dd id="syncDuration"></dd>
+        <dt id="startupLabel"></dt><dd id="startupTime"></dd>
+        <dt id="syncFailuresLabel"></dt><dd id="syncFailures"></dd>
+      </dl>
+      <details id="syncDiagnostics">
+        <summary id="diagnosticsTitle"></summary>
+        <dl>
+          <dt id="diagnosticsRate"></dt><dd id="syncRate"></dd>
+          <dt id="syncConflictsLabel"></dt><dd id="syncConflicts"></dd>
+          <dt id="diagnosticsRead"></dt><dd id="syncReadP95"></dd>
+          <dt id="diagnosticsWrite"></dt><dd id="syncWriteP95"></dd>
+          <dt id="diagnosticsReady"></dt><dd id="readyP95"></dd>
+        </dl>
+        <button type="button" id="downloadMetrics"></button>
+        <button type="button" id="clearMetrics"></button>
+      </details>
+      <button type="button" id="syncNow" class="primary-btn"></button>
+    </section>
     <div id="settingsMenu" class="settings-menu hidden" role="menu">
       <div class="settings-menu-item" id="modeMenuItem">
         <span id="modeMenuText">模式</span>
@@ -53,6 +82,7 @@
       <div class="settings-menu-item" id="wallpaperMenuItem">
         <span id="wallpaperMenuText">壁纸</span>
       </div>
+      <button type="button" id="collectionMenu" class="settings-menu-item" aria-haspopup="dialog">收藏管理</button>
       <div class="settings-menu-item" id="settingsMenuItem">
         <span id="settingsMenuText">设置</span>
       </div>
@@ -61,6 +91,42 @@
     </div>
   </div>
 
+  <dialog id="collectionDialog" aria-labelledby="collectionTitle">
+    <header>
+      <h2 id="collectionTitle"></h2>
+      <button type="button" class="icon-btn" id="collectionClose" aria-label="关闭">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+      </button>
+    </header>
+    <div class="collection-tools">
+      <input type="search" id="collectionSearch" class="modal-input" autocomplete="off" autofocus>
+      <select id="collectionFilter"></select>
+    </div>
+    <div class="collection-summary">
+      <label><input id="collectionAll" type="checkbox"><span id="collectionCount"></span></label>
+      <span id="collectionSelected"></span>
+    </div>
+    <div id="collectionRows"></div>
+    <div class="collection-pages">
+      <button type="button" id="collectionPrev">‹</button>
+      <span id="collectionPage"></span>
+      <button type="button" id="collectionNext">›</button>
+    </div>
+    <div class="collection-tools">
+      <select id="collectionTarget"></select>
+      <input type="text" class="modal-input" id="collectionFolder" maxlength="40" hidden>
+      <button type="button" class="primary-btn" id="collectionMove"></button>
+      <button type="button" id="collectionDelete"></button>
+    </div>
+    <p id="collectionMessage" role="status"></p>
+    <footer>
+      <button type="button" id="collectionExport"></button>
+      <button type="button" id="collectionImport"></button>
+      <input type="file" id="collectionFile" accept=".json,application/json" hidden>
+      <button type="button" id="collectionUndo" hidden></button>
+    </footer>
+  </dialog>
+
   <!-- Google Sign-In Modal -->
   <div id="googleSignInModal" class="modal-overlay hidden">
     <div class="modal google-signin-modal">
@@ -68,7 +134,7 @@
       <div id="googleSignInContainer" style="text-align: center; padding: 20px;">
         <button id="googleLoginAction" class="primary-btn"
           style="width: 100%; display: flex; align-items: center; justify-content: center; gap: 10px; margin-bottom: 20px;">
-          <img src="https://www.google.com/favicon.ico" width="18" height="18">
+          <img loading="lazy" alt="" src="https://www.google.com/favicon.ico" width="18" height="18">
           <span id="googleLoginBtnText">Google 登录</span>
         </button>
         <!-- Legacy container hidden but kept for structure -->
@@ -85,17 +151,25 @@
   <main id="pager" class="pager">
     <section id="pageHome" class="page page-home" data-page="home" aria-labelledby="time">
       <div class="container">
-        <div id="time" class="time">00:00</div>
+        <div id="time" class="time"></div>
         <div id="date" class="date"></div>
 
         <form id="searchForm" class="search-box glass glass--capsule" data-refract>
-          <div id="searchEngine" class="search-engine">
-            <img id="engineIcon" src="" alt="Engine" />
+          <div class="engine-picker">
+            <button type="button" id="searchEngine" class="search-engine" aria-controls="engineMenu" aria-expanded="false" aria-label="搜索引擎">
+              <img id="engineIcon" alt="" />
+            </button>
             <div id="engineMenu" class="engine-menu hidden">
               <!-- Populated by JS -->
             </div>
           </div>
-          <input id="searchInput" type="text" placeholder="想要搜点什么吗？" autocomplete="off" />
+          <input id="searchInput" type="text" placeholder="想要搜点什么吗？" autocomplete="off" enterkeyhint="search" />
+          <button class="icon-btn" type="button" id="searchClear" aria-label="清空搜索" hidden>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+          </button>
+          <button class="icon-btn" type="submit" id="submitSearch" aria-label="搜索">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="7.5"/><path d="m16 16 5 5"/></svg>
+          </button>
         </form>
 
         <!-- Content Area: pinned sites and tags -->
@@ -176,6 +250,9 @@
   <!-- Folder window -->
   <div id="folderOverlay" class="folder-overlay hidden">
     <div class="folder-sheet glass glass--thick glass--lifted" role="dialog" aria-modal="true" aria-labelledby="folderNameInput">
+      <button type="button" class="icon-btn" id="folderClose" aria-label="关闭">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+      </button>
       <input type="text" id="folderNameInput" class="folder-name-input" maxlength="40" autocomplete="off" />
       <div class="sites-grid folder-grid" id="folderGrid"></div>
       <p class="folder-hint" id="folderHint"></p>
@@ -452,16 +529,20 @@
     </div>
   </div>
 
-  <script src="config.js?v=20261114-sync-icons3"></script>
-  <script src="supabase-client.js"></script>
-  <script src="media-cache.js?v=20261114-sync-icons3"></script>
-  <script src="wallpaper.js?v=20261114-sync-icons3"></script>
-  <script src="paddle.js"></script>
-  <script src="membership.js?v=20261114-sync-icons3"></script>
-  <script src="auth.js?v=20261114-sync-icons3"></script>
-  <script src="data-sync.js?v=20261114-sync-icons3"></script>
-  <script src="glass.js?v=20261114-sync-icons3"></script>
-  <script src="/script.js?v=20261114-sync-icons3"></script>
+  <script src="config.js?v=20261227-home4"></script>
+  <script src="supabase-client.js?v=20261227-home4"></script>
+  <script src="media-cache.js?v=20261227-home4"></script>
+  <script src="wallpaper.js?v=20261227-home4"></script>
+  <script src="paddle.js?v=20261227-home4"></script>
+  <script src="membership.js?v=20261227-home4"></script>
+  <script src="auth.js?v=20261227-home4"></script>
+  <script src="home-store.js?v=20261227"></script>
+  <script src="home-status.js?v=20261227-home4"></script>
+  <script src="data-sync.js?v=20261227-home4"></script>
+  <script src="glass.js?v=20261227-home4"></script>
+  <script src="/script.js?v=20261227-home4"></script>
+  <script defer src="collections.js?v=20261227-home4"></script>
+  <script defer src="collection-ui.js?v=20261227-home4"></script>
 </body>
 
 </html>
